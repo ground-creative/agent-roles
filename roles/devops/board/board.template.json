@@ -121,7 +121,7 @@
     {
       "name": "Developer",
       "layout": "TABLE_LAYOUT",
-      "filter": "-status:Production -status:Done -assignee:<developer account>"
+      "filter": "-status:Production -status:Done -assignee:<the account that created the board>"
     },
     {
       "name": "Production",

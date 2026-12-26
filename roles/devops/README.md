@@ -39,41 +39,57 @@ it is.
 
 ### Create a board
 
-Set the board up before the first card.
+Set the board up before the first card. Devops creates it with a script from its
+skill; the operator supplies what the script cannot know.
 
-1. **Ask the operator first.** Creating a board is a change outside the
-   repository, so say what will be created and wait for a yes.
-2. **Create the board** in GitHub Projects, in the organisation the work belongs
-   to.
-3. **Add three single-select fields**, with exactly these option names. The roles
-   find cards by these names, so a different name hides a card from them.
+| Who | Does |
+| --- | --- |
+| Operator | Says yes to creating the board. Names the organisation and the projects. |
+| Devops | Asks, runs the script, checks the result and records where the board is. |
 
-   | Field | Options |
-   | --- | --- |
-   | `Status` | `Todo`, `In progress`, `Requires followup`, `Waiting`, `In review`, `Production`, `Done`, `Paused` |
-   | `Priority` | `High`, `Medium`, `Low` |
-   | `Project` | One option per repository or client, plus `New Project` and `Miscellaneous` |
+The organisation must exist before this, and the operator's account must be a
+member of it. Creating an organisation is not part of this procedure.
 
-   `New Project` holds work that has no repository yet. `Miscellaneous` holds
-   notes and questions that belong to no project.
-4. **Add the views**, with these names and filters. A view is a saved filter over
-   the board, and each role uses its own to see the cards that concern it.
+1. **Ask the operator.** Devops says what will be created and asks for:
+   - the organisation that will own the board;
+   - the projects: one `Project` option per repository or client;
+   - the developer account, if devops is not sure which account created the
+     board.
+2. **Show the plan and wait for a yes.** Devops runs the script with `--dry-run`,
+   which prints the plan and creates nothing, and shows it to the operator.
+3. **Create the board.** The script creates the board in the organisation, sets
+   the `Status`, `Priority` and `Project` fields with their options and colours,
+   adds the `Developer`, `Devops`, `Production` and `Done` views with their
+   filters, and checks the board with one card.
 
-   | View | Filter | Shows |
-   | --- | --- | --- |
-   | `Developer` | not `Production`, not `Done`, assigned to the developer account | The cards the developer is working on |
-   | `Devops` | `Done` | The finished work devops has not shipped yet |
-   | `Production` | `Production` | What is live |
-   | `Done` | `Done` | What is finished |
+   ```bash
+   python3 create_board.py --org <org> --title <title> \
+     --project "<project>" --developer <developer account> [--dry-run]
+   ```
 
-   Use the developer account of this team in the `Developer` filter.
+   The script ships with the `devops-rules` skill, in its `scripts/` folder.
+
+   The `Developer` view shows every card that is not assigned to the developer
+   account, which is the account that created the board.
+
+4. **Give the team access.** The script cannot do this: GitHub has no API for
+   adding people to a board. Devops links the board to a team in the organisation,
+   which gives that team's members access. If the organisation has no team yet,
+   the operator creates one and says which people belong to it.
+
+   ```bash
+   gh project link <number> --owner <org> --team <team-slug>
+   ```
+
 5. **Record where the board is.** In each repository's `AGENTS.md`, write the
    board's URL and that repository's `Project` option. Each role finds the board
-   through the `AGENTS.md` of the repository it works in. Neither role reads a
-   template.
-6. **Check it works.** Put one card on the board and confirm that both roles can
-   see it, move its status and write on it. A board one role cannot write to stops
-   that role's work.
+   through the `AGENTS.md` of the repository it works in.
+
+6. **Check it again.** Devops puts one card on the board and confirms that the
+   developer account can see it, move its status and write on it.
+
+Never change the options of a board that already holds cards without the
+operator's yes: a renamed option removes that status from every card that had it.
 
 [board/board.template.json](board/board.template.json) records the fields,
 options and views of one board set up this way. To record another board:

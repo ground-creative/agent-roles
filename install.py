@@ -43,7 +43,7 @@ VERSION_LINE = re.compile(r"(?m)^\s*version:\s*[\"']?([^\s\"']+)")
 FENCE = re.compile(r"^(```|~~~)")
 PLACEHOLDER = re.compile(r"\{\{([A-Z_]+)\}\}")
 PROJECT_OPTION_PLACEHOLDER = "<project {}>"
-ASSIGNEE_PLACEHOLDER = "<developer account>"
+ASSIGNEE_PLACEHOLDER = "<the account that created the board>"
 
 
 class InstallError(RuntimeError):
@@ -694,7 +694,8 @@ def export_board(url: str) -> dict:
             continue
         entry = {"name": view.get("name"), "layout": view.get("layout")}
         # A view's filter is plain text, such as "-status:Production -status:Done".
-        # It may name one team's account, so that name becomes a slot.
+        # A filter may name the account that created the board; that name becomes
+        # a slot, so the template does not carry one team's account.
         if view.get("filter"):
             entry["filter"] = re.sub(r"assignee:([A-Za-z0-9-]+)", r"assignee:" + ASSIGNEE_PLACEHOLDER, view["filter"])
         template["views"].append(entry)

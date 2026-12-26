@@ -11,7 +11,7 @@ Two things are replaced by slots, because they belong to one team:
 
 - The `Project` options are numbered slots, `<project 1>` and so on. Those options
   name a team's clients.
-- The developer account in a view filter is `<developer account>`.
+- The account named in a view filter is `<the account that created the board>`.
 
 ## What it is for
 
