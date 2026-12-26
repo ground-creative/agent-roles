@@ -119,12 +119,17 @@ real agent folders, boards, hosts or credentials.
 
 ## Catalog
 
-The roles currently in this repository. Each is independent; see its own README.
+The roles currently in this repository. Install each on its own; see its README
+for what it does.
 
-| ID          | Role                                   | Optional capability |
-| ----------- | -------------------------------------- | ------------------- |
-| `developer` | [Developer](roles/developer/README.md) | `dev-rules`         |
-| `devops`    | [Devops](roles/devops/README.md)       | `devops-rules`      |
+| ID | Role | Optional capability |
+| --- | --- | --- |
+| `developer` | [Developer](roles/developer/README.md): writes the code | `dev-rules` |
+| `devops` | [Devops](roles/devops/README.md): ships and checks the work | `devops-rules` |
+
+These two roles form one team. They work from one GitHub Projects board, which
+both need. [board/board.template.json](board/board.template.json) holds that
+board's layout; either role README describes it.
 
 To add a role, create `roles/<id>/` and add one line to `roles/index.json`. The
 installer does not change.

@@ -1,0 +1,184 @@
+{
+  "schema": 1,
+  "kind": "board-template",
+  "source": {
+    "url": "https://github.com/orgs/Jinda-Outsourcing-Co-Ltd/projects/1",
+    "title": "Work Daniel"
+  },
+  "description": "Plans and approvals for all repositories. The AI writes the plan, the devops approves it.",
+  "fields": [
+    {
+      "name": "Title",
+      "type": ""
+    },
+    {
+      "name": "Assignees",
+      "type": ""
+    },
+    {
+      "name": "Status",
+      "type": "SingleSelect",
+      "options": [
+        {
+          "name": "Waiting",
+          "color": "BLUE",
+          "description": "Waiting for the devops to approve."
+        },
+        {
+          "name": "In review",
+          "color": "PURPLE",
+          "description": "The devops is reviewing it now."
+        },
+        {
+          "name": "Requires followup",
+          "color": "RED",
+          "description": "Not approved - the reviewer asked for changes."
+        },
+        {
+          "name": "Todo",
+          "color": "GREEN",
+          "description": "Approved. Waiting for the developer to start."
+        },
+        {
+          "name": "In progress",
+          "color": "YELLOW",
+          "description": "The developer is working on it."
+        },
+        {
+          "name": "Done",
+          "color": "GRAY",
+          "description": "Development finished."
+        },
+        {
+          "name": "Production",
+          "color": "GRAY",
+          "description": "Pushed to production"
+        },
+        {
+          "name": "Paused",
+          "color": "BLUE",
+          "description": "The issue/task is paused for some reason"
+        }
+      ]
+    },
+    {
+      "name": "Labels",
+      "type": ""
+    },
+    {
+      "name": "Linked pull requests",
+      "type": ""
+    },
+    {
+      "name": "Milestone",
+      "type": ""
+    },
+    {
+      "name": "Repository",
+      "type": ""
+    },
+    {
+      "name": "Reviewers",
+      "type": ""
+    },
+    {
+      "name": "Parent issue",
+      "type": ""
+    },
+    {
+      "name": "Sub-issues progress",
+      "type": ""
+    },
+    {
+      "name": "Created",
+      "type": ""
+    },
+    {
+      "name": "Updated",
+      "type": ""
+    },
+    {
+      "name": "Closed",
+      "type": ""
+    },
+    {
+      "name": "Priority",
+      "type": "SingleSelect",
+      "options": [
+        {
+          "name": "High",
+          "color": "ORANGE",
+          "description": "Urgent — ahead of everything else."
+        },
+        {
+          "name": "Medium",
+          "color": "ORANGE",
+          "description": "Normal work."
+        },
+        {
+          "name": "Low",
+          "color": "ORANGE",
+          "description": "Not urgent. A new project starts here."
+        }
+      ]
+    },
+    {
+      "name": "Project",
+      "type": "SingleSelect",
+      "options": [
+        {
+          "name": "<project 1>",
+          "color": "GREEN"
+        },
+        {
+          "name": "<project 2>",
+          "color": "GREEN"
+        },
+        {
+          "name": "<project 3>",
+          "color": "GREEN"
+        },
+        {
+          "name": "New Project",
+          "color": "PINK",
+          "description": "Where ideas and conversations for new projects live."
+        },
+        {
+          "name": "Miscellaneous",
+          "color": "BLUE",
+          "description": "Any questions or clarifications outside that are not projects"
+        },
+        {
+          "name": "<project 6>",
+          "color": "PURPLE"
+        },
+        {
+          "name": "<project 7>",
+          "color": "YELLOW"
+        },
+        {
+          "name": "<project 8>",
+          "color": "ORANGE"
+        }
+      ]
+    }
+  ],
+  "views": [
+    {
+      "name": "Devops",
+      "layout": "TABLE_LAYOUT"
+    },
+    {
+      "name": "Developer",
+      "layout": "TABLE_LAYOUT"
+    },
+    {
+      "name": "Production",
+      "layout": "TABLE_LAYOUT"
+    },
+    {
+      "name": "Done",
+      "layout": "TABLE_LAYOUT"
+    }
+  ]
+}

@@ -25,6 +25,7 @@ import re
 import shlex
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import urllib.error
@@ -41,6 +42,7 @@ REFERENCE = re.compile(r"(?<![\w/])((?:references|scripts|assets)/[\w./-]+)")
 VERSION_LINE = re.compile(r"(?m)^\s*version:\s*[\"']?([^\s\"']+)")
 FENCE = re.compile(r"^(```|~~~)")
 PLACEHOLDER = re.compile(r"\{\{([A-Z_]+)\}\}")
+PROJECT_OPTION_PLACEHOLDER = "<project {}>"
 
 
 class InstallError(RuntimeError):
@@ -606,8 +608,78 @@ def check_discovery(home: pathlib.Path, selected: str) -> None:
             raise InstallError(f"private skill leaked into a discovery path: {path}")
 
 
-def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
+def export_board(url: str) -> dict:
+    """Read a GitHub Projects board's fields into a template. Never writes to it."""
+    match = re.fullmatch(r"https://github\.com/(?:orgs/([A-Za-z0-9_.-]+)|users/([A-Za-z0-9_.-]+))/projects/([0-9]+)/?", url.strip())
+    if not match:
+        raise InstallError("board URL must look like https://github.com/orgs/<org>/projects/<number> or https://github.com/users/<user>/projects/<number>")
+    org, user, number = match.group(1), match.group(2), match.group(3)
+    owner = f'organization(login: "{org}")' if org else f'user(login: "{user}")'
+    query = "query { " + owner + " { projectV2(number: " + number + ") { title shortDescription url closed fields(first: 50) { nodes { __typename ... on ProjectV2FieldCommon { name } ... on ProjectV2SingleSelectField { name options { name color description } } } } views(first: 30) { nodes { name layout } } } } }"
+    try:
+        result = subprocess.run(["gh", "api", "graphql", "-f", "query=" + query, "--jq", ".data"], capture_output=True, text=True, timeout=60)
+    except OSError as exc:
+        raise InstallError(f"the GitHub CLI (gh) is needed to read a board and could not be run: {exc}") from exc
+    if result.returncode != 0:
+        raise InstallError(f"could not read the board at {url}: {result.stderr.strip()}")
+    try:
+        board = json.loads(result.stdout)[list(json.loads(result.stdout).keys())[0]]["projectV2"]
+    except (ValueError, KeyError, TypeError, IndexError) as exc:
+        raise InstallError(f"the board at {url} returned an unexpected answer: {exc}") from exc
+    if not isinstance(board, dict):
+        raise InstallError(f"no board found at {url}, or the logged-in account cannot see it")
+    description = board.get("shortDescription")
+    template: dict[str, object] = {
+        "schema": 1,
+        "kind": "board-template",
+        "source": {"url": board.get("url"), "title": board.get("title")},
+        "description": description if isinstance(description, str) else None,
+        "fields": [],
+        "views": [],
+    }
+    for field in board.get("fields", {}).get("nodes", []):
+        if not isinstance(field, dict):
+            continue
+        entry: dict[str, object] = {"name": field.get("name"), "type": field.get("__typename", "").removeprefix("ProjectV2").removesuffix("Field")}
+        if isinstance(field.get("options"), list):
+            # The "Project" options name the team's clients, so a shared template
+            # keeps a slot for each and leaves the real names on the board.
+            generic = field.get("name") == "Project"
+            options = []
+            for index, option in enumerate(field["options"]):
+                if not isinstance(option, dict):
+                    continue
+                kept = {key: option[key] for key in ("name", "color", "description") if option.get(key)}
+                if generic and kept.get("name") not in ("New Project", "Miscellaneous"):
+                    kept = {key: value for key, value in kept.items() if key != "description"}
+                    kept["name"] = PROJECT_OPTION_PLACEHOLDER.format(index + 1)
+                options.append(kept)
+            entry["options"] = options
+        template["fields"].append(entry)
+    for view in board.get("views", {}).get("nodes", []):
+        if isinstance(view, dict):
+            template["views"].append({"name": view.get("name"), "layout": view.get("layout")})
+    return template
+
+
+def write_board_template(url: str, output: str | None) -> dict:
+    template = export_board(url)
+    text = json.dumps(template, indent=2, ensure_ascii=False) + "\n"
+    if output and output != "-":
+        target = pathlib.Path(output).expanduser().resolve()
+        if target.exists():
+            raise InstallError(f"refusing to overwrite an existing file: {target}")
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("x", encoding="utf-8") as handle:
+            handle.write(text)
+    else:
+        sys.stdout.write(text)
+    return template
+
+
+def build_role_parser() -> argparse.ArgumentParser:
+    """Parse the flags for installing, checking, updating or removing one role."""
+    parser = argparse.ArgumentParser(prog="install.py role", description="Install, check, update or remove one role.")
     parser.add_argument("--role", help="one catalog role ID; no bundle or other role is implied")
     parser.add_argument("--package", help="one role package directory or URL containing role.json and prompt.md")
     parser.add_argument("--catalog", default=DEFAULT_CATALOG, help=argparse.SUPPRESS)
@@ -619,6 +691,27 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--check", action="store_true", help="verify selected installation; change nothing")
     parser.add_argument("--uninstall", action="store_true", help="remove only unchanged files owned by this role/harness")
     parser.add_argument("--reset", action="store_true", help="explicitly permit replacing an existing installation")
+    return parser
+
+
+def board_command(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="install.py board", description="Read a GitHub Projects board into a JSON template. Writes nothing to the board.")
+    parser.add_argument("--url", required=True, help="board URL, like https://github.com/orgs/<org>/projects/<number>")
+    parser.add_argument("--out", default="-", help="file to write; default prints to stdout")
+    args = parser.parse_args(argv)
+    try:
+        write_board_template(args.url, args.out)
+        if args.out != "-":
+            print(f"board template written to {pathlib.Path(args.out).expanduser().resolve()}")
+        return 0
+    except InstallError as exc:
+        print(f"install.py: {exc}", file=sys.stderr)
+        return 1
+
+
+def role_command(argv: list[str]) -> int:
+    """Install, check, update or remove one role. Also the installed recovery helper."""
+    parser = build_role_parser()
     args = parser.parse_args(argv)
     if args.uninstall and (args.check or args.reset):
         parser.error("--uninstall cannot be combined with --check or --reset")
@@ -684,6 +777,15 @@ def main(argv: list[str] | None = None) -> int:
     except (InstallError, OSError, UnicodeError, zipfile.BadZipFile) as exc:
         print(f"install.py: {exc}", file=sys.stderr)
         return 1
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """The first word decides the command: `board` exports a board, anything else is a role install."""
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "board":
+        return board_command(argv[1:])
+    return role_command(argv)
 
 
 if __name__ == "__main__":
