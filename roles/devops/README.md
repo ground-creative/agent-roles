@@ -56,7 +56,17 @@ Set the board up before the first card.
 
    `New Project` holds work that has no repository yet. `Miscellaneous` holds
    notes and questions that belong to no project.
-4. **Add a view per role**, named `Developer` and `Devops`.
+4. **Add the views**, with these names and filters. A view is a saved filter over
+   the board, and each role uses its own to see the cards that concern it.
+
+   | View | Filter | Shows |
+   | --- | --- | --- |
+   | `Developer` | not `Production`, not `Done`, assigned to the developer account | The cards the developer is working on |
+   | `Devops` | `Done` | The finished work devops has not shipped yet |
+   | `Production` | `Production` | What is live |
+   | `Done` | `Done` | What is finished |
+
+   Use the developer account of this team in the `Developer` filter.
 5. **Record where the board is.** In each repository's `AGENTS.md`, write the
    board's URL and that repository's `Project` option. Each role finds the board
    through the `AGENTS.md` of the repository it works in. Neither role reads a
@@ -65,8 +75,8 @@ Set the board up before the first card.
    see it, move its status and write on it. A board one role cannot write to stops
    that role's work.
 
-[board/board.template.json](board/board.template.json) records the fields and
-options of one board set up this way. To record another board:
+[board/board.template.json](board/board.template.json) records the fields,
+options and views of one board set up this way. To record another board:
 
 ```bash
 python3 install.py board --url https://github.com/orgs/<org>/projects/<number> --out board.template.json

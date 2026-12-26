@@ -115,19 +115,23 @@
   "views": [
     {
       "name": "Devops",
-      "layout": "TABLE_LAYOUT"
+      "layout": "TABLE_LAYOUT",
+      "filter": "-status:Production status:Done"
     },
     {
       "name": "Developer",
-      "layout": "TABLE_LAYOUT"
+      "layout": "TABLE_LAYOUT",
+      "filter": "-status:Production -status:Done -assignee:<developer account>"
     },
     {
       "name": "Production",
-      "layout": "TABLE_LAYOUT"
+      "layout": "TABLE_LAYOUT",
+      "filter": "status:Production"
     },
     {
       "name": "Done",
-      "layout": "TABLE_LAYOUT"
+      "layout": "TABLE_LAYOUT",
+      "filter": "status:Done"
     }
   ]
 }

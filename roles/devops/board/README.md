@@ -1,11 +1,17 @@
 # Board template
 
-`board.template.json` records the fields and options of one GitHub Projects board
-set up for the Developer and Devops roles: its `Status`, `Priority` and `Project`
-fields, each option with its colour and description.
+`board.template.json` records the layout of one GitHub Projects board set up for
+the Developer and Devops roles:
 
-The `Project` options are numbered slots, `<project 1>` and so on, because those
-options name a team's clients. The real names stay on the board they came from.
+- its `Status`, `Priority` and `Project` fields, each option with its colour and
+  description;
+- its views, each with its name and filter.
+
+Two things are replaced by slots, because they belong to one team:
+
+- The `Project` options are numbered slots, `<project 1>` and so on. Those options
+  name a team's clients.
+- The developer account in a view filter is `<developer account>`.
 
 ## What it is for
 

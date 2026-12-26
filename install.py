@@ -43,6 +43,7 @@ VERSION_LINE = re.compile(r"(?m)^\s*version:\s*[\"']?([^\s\"']+)")
 FENCE = re.compile(r"^(```|~~~)")
 PLACEHOLDER = re.compile(r"\{\{([A-Z_]+)\}\}")
 PROJECT_OPTION_PLACEHOLDER = "<project {}>"
+ASSIGNEE_PLACEHOLDER = "<developer account>"
 
 
 class InstallError(RuntimeError):
@@ -649,7 +650,7 @@ def export_board(url: str) -> dict:
         raise InstallError("board URL must look like https://github.com/orgs/<org>/projects/<number> or https://github.com/users/<user>/projects/<number>")
     org, user, number = match.group(1), match.group(2), match.group(3)
     owner = f'organization(login: "{org}")' if org else f'user(login: "{user}")'
-    query = "query { " + owner + " { projectV2(number: " + number + ") { title shortDescription url closed fields(first: 50) { nodes { __typename ... on ProjectV2FieldCommon { name } ... on ProjectV2SingleSelectField { name options { name color description } } } } views(first: 30) { nodes { name layout } } } } }"
+    query = "query { " + owner + " { projectV2(number: " + number + ") { title shortDescription url closed fields(first: 50) { nodes { __typename ... on ProjectV2FieldCommon { name } ... on ProjectV2SingleSelectField { name options { name color description } } } } views(first: 30) { nodes { name layout filter } } } } }"
     try:
         result = subprocess.run(["gh", "api", "graphql", "-f", "query=" + query, "--jq", ".data"], capture_output=True, text=True, timeout=60)
     except OSError as exc:
@@ -689,8 +690,14 @@ def export_board(url: str) -> dict:
             options.append(kept)
         template["fields"].append({"name": field.get("name"), "options": options})
     for view in board.get("views", {}).get("nodes", []):
-        if isinstance(view, dict):
-            template["views"].append({"name": view.get("name"), "layout": view.get("layout")})
+        if not isinstance(view, dict):
+            continue
+        entry = {"name": view.get("name"), "layout": view.get("layout")}
+        # A view's filter is plain text, such as "-status:Production -status:Done".
+        # It may name one team's account, so that name becomes a slot.
+        if view.get("filter"):
+            entry["filter"] = re.sub(r"assignee:([A-Za-z0-9-]+)", r"assignee:" + ASSIGNEE_PLACEHOLDER, view["filter"])
+        template["views"].append(entry)
     return template
 
 
