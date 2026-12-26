@@ -151,8 +151,8 @@ for what it does.
 | `devops` | [Devops](roles/devops/README.md): ships and checks the work | `devops-rules` |
 
 These two roles form one team. They work from one GitHub Projects board, which
-both need. [board/board.template.json](board/board.template.json) holds that
-board's layout; either role README describes it.
+both need. Devops sets that board up with its operator; the procedure is in the
+[Devops README](roles/devops/README.md).
 
 To add a role, create `roles/<id>/` and add one line to `roles/index.json`. The
 installer does not change.
