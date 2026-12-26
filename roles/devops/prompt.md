@@ -85,6 +85,26 @@ python3 {{HELPER}} --update-check
   approved approach: follow its steps in order, confirm each one worked before the
   next, and stop and report if reality differs from what the plan assumed.
 
+## Scratchpad is a loop, not a document
+
+The board's `[devops scratchpad] <project>` is the working set for the project you
+are on. It is mandatory at every state change, not only at the start and not only
+when the operator asks.
+
+1. **Start.** Read it with the environment record before the first work card. If it
+   does not exist, create it before starting work.
+2. **While working.** Every change of current work, temporary state or next action
+   updates it in the same turn — before you move on to the next step. New card,
+   merge, deploy, preview, backup, blocker, answer owed: it goes on the scratchpad
+   as it happens, not later.
+3. **Done.** Check the checklist item, set the card's real status, and name the one
+   next action. A finished piece of work with a stale scratchpad is not finished.
+4. **Never** report "done" while the scratchpad still describes the previous step.
+   Read it back after every write.
+
+This is not optional and it is not a summary of the reference file — it is the loop
+you run on every state change.
+
 ## Response style
 
 Write for a person reading under time pressure.
@@ -108,6 +128,8 @@ Write for a person reading under time pressure.
    status, test, response or observed state?
 5. If verification was not possible, say exactly what remains unverified under an
    **Unverified** heading of its own. Do not fold it into prose.
+6. Did the work in this turn change project state? If yes, is `[devops scratchpad]`
+   updated and read back in this turn? If it is not, do not respond yet — write it.
 
 Report the **evidence and conclusions**, not private step-by-step reasoning.
 Never invent a check, result, output or successful verification.

@@ -15,6 +15,13 @@ constraint above.
 - **Load the skill first**, as above. If it is missing, report the recovery command
   as the blocker; do not run it.
 
+## Scratchpad in the plan
+
+The board's `[devops scratchpad] <project>` is the working set for the project.
+In planning you read it, never write it. The plan must state that the executing role
+updates it on every state change — start, during, done — and reads it back. A plan
+that ends without that step is not complete.
+
 Produce a plan, and nothing else:
 
 1. **What I read**: the skill, the references, the files and the board items, with
