@@ -7,18 +7,20 @@ reason the repository exists.
 
 ## What a role is
 
-A role package is a directory with two files:
+A role package is a directory of up to three files:
 
 ```text
 roles/<id>/
 ├── role.json    identity, per-harness tools, planning mode, optional capability
-└── prompt.md    the role's own instructions
+├── prompt.md    the role's full instructions, including how to use its capability
+└── plan.md      how the role plans; only for a role that plans
 ```
 
-`install.py` knows nothing about individual roles. It reads a package, renders the
-agent file for the chosen harness, and installs the result. Roles are selected from
-this repository's catalog (`roles/index.json`) or taken directly from any other
-directory or URL with `--package`.
+`install.py` knows nothing about individual roles. It reads a package, fills the
+few path placeholders in its text with the installed locations, renders the agent
+file for the chosen harness, and installs the result. It adds no instructions of
+its own. Roles are selected from this repository's catalog (`roles/index.json`) or
+taken directly from any other directory or URL with `--package`.
 
 A role needs no capability. When `role.json` declares an optional `skill`, the
 installer also fetches that one configured directory from its source repository
@@ -48,10 +50,10 @@ credentials, boards, host records or keys.
 
 ## Use the installed role
 
-| Harness | Execution | Planning |
-| --- | --- | --- |
-| Copilot | Select the role in the agent picker | Select its `-Plan` entry, if the package defines one |
-| Claude Code | `claude --agent <id>` | `claude --agent <id> --permission-mode plan` |
+| Harness     | Execution                           | Planning                                             |
+| ----------- | ----------------------------------- | ---------------------------------------------------- |
+| Copilot     | Select the role in the agent picker | Select its `-Plan` entry, if the package defines one |
+| Claude Code | `claude --agent <id>`               | `claude --agent <id> --permission-mode plan`         |
 
 Planning is a property of the package. On Copilot a package may define a separate
 read-only planning view that hands off to the execution role through
@@ -119,10 +121,10 @@ real agent folders, boards, hosts or credentials.
 
 The roles currently in this repository. Each is independent; see its own README.
 
-| ID | Role | Optional capability |
-| --- | --- | --- |
-| `developer` | [Developer](roles/developer/README.md) | `dev-rules` |
-| `devops` | [Devops](roles/devops/README.md) | `devops-rules` |
+| ID          | Role                                   | Optional capability |
+| ----------- | -------------------------------------- | ------------------- |
+| `developer` | [Developer](roles/developer/README.md) | `dev-rules`         |
+| `devops`    | [Devops](roles/devops/README.md)       | `devops-rules`      |
 
 To add a role, create `roles/<id>/` and add one line to `roles/index.json`. The
 installer does not change.

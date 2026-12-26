@@ -41,6 +41,7 @@ def role_package(root: pathlib.Path, name: str, skill: str | None = None) -> pat
         config["skill"] = {"source": "https://github.com/example/skills", "path": f"skills/{skill}", "ref": "main"}
     (root / "role.json").write_text(json.dumps(config))
     (root / "prompt.md").write_text(f"You are the test {name} role.\n")
+    (root / "plan.md").write_text(f"Plan only for the test {name} role.\n")
     return root
 
 
@@ -86,20 +87,19 @@ class InstallerTest(unittest.TestCase):
     def test_remote_role_package_loads_metadata_and_prompt(self) -> None:
         package = role_package(pathlib.Path(self.temporary.name) / "remote/writer", "writer")
         def read_url(request: object, timeout: int = 30) -> mock.MagicMock:
-            url = request.full_url
-            name = url.rsplit("/", 1)[-1]
+            name = request.full_url.rsplit("/", 1)[-1]
+            if not (package / name).is_file():
+                raise installer.urllib.error.HTTPError(request.full_url, 404, "not found", None, None)
             response = mock.MagicMock()
             response.__enter__.return_value = response
-            if name == "role.json":
-                response.read.return_value = (package / name).read_bytes()
-            else:
-                response.read.return_value = (package / name).read_bytes()
+            response.read.return_value = (package / name).read_bytes()
             return response
         with mock.patch.object(installer.urllib.request, "urlopen", side_effect=read_url):
             role = installer.load_role_package("https://example.invalid/roles/writer")
         self.assertEqual(role["id"], "writer")
         self.assertNotIn("skill", role)
         self.assertEqual(role["prompt"], "You are the test writer role.\n")
+        self.assertEqual(role["plan"], "Plan only for the test writer role.\n")
 
     def test_devops_installs_only_devops_skill_and_copilot_planner(self) -> None:
         self.install()
@@ -109,15 +109,14 @@ class InstallerTest(unittest.TestCase):
         self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--harness", "copilot", "--check", "--home", str(self.home)]), 0)
         planner = self.home / ".copilot/agents/Devops-Plan.agent.md"
         text = planner.read_text()
-        self.assertIn("request_agent_handoff", text)
-        self.assertIn("agent \"Devops\"", text)
-        self.assertNotIn("agents: ['Explore']", text)
-        self.assertNotIn("handoffs:", (self.home / ".copilot/agents/Devops.agent.md").read_text())
+        self.assertIn("Plan only for the test devops role.", text)
+        self.assertIn("You are the test devops role.", text)
+        body = text.split("---\n", 2)[2]
+        self.assertNotIn("request_agent_handoff", body)
+        self.assertNotIn("Plan only", (self.home / ".copilot/agents/Devops.agent.md").read_text())
         self.assertNotIn(str(self.source), text)
         self.assertNotIn("/home/irony", text)
         self.assertNotIn("ms-python.python", text)
-        self.assertIn("relative to", text)
-        self.assertIn("--skill-only", text)
         tools = json.loads(next(line for line in text.splitlines() if line.startswith("tools: "))[7:])
         self.assertNotIn("execute", tools)
         self.assertNotIn("edit", tools)

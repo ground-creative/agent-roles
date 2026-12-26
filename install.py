@@ -40,6 +40,7 @@ LINK = re.compile(r"\]\(([^)]+)\)")
 REFERENCE = re.compile(r"(?<![\w/])((?:references|scripts|assets)/[\w./-]+)")
 VERSION_LINE = re.compile(r"(?m)^\s*version:\s*[\"']?([^\s\"']+)")
 FENCE = re.compile(r"^(```|~~~)")
+PLACEHOLDER = re.compile(r"\{\{([A-Z_]+)\}\}")
 
 
 class InstallError(RuntimeError):
@@ -51,19 +52,32 @@ def load_role_package(location: str) -> dict:
     if "://" in location:
         base = location.rstrip("/")
         try:
-            with urllib.request.urlopen(urllib.request.Request(base + "/role.json", headers={"User-Agent": f"agent-roles/{VERSION}"}), timeout=30) as response:
-                config = json.load(response)
-            with urllib.request.urlopen(urllib.request.Request(base + "/prompt.md", headers={"User-Agent": f"agent-roles/{VERSION}"}), timeout=30) as response:
-                prompt = response.read().decode("utf-8")
+            def fetch(name: str) -> bytes:
+                request = urllib.request.Request(base + "/" + name, headers={"User-Agent": f"agent-roles/{VERSION}"})
+                with urllib.request.urlopen(request, timeout=30) as response:
+                    return response.read()
+            config = json.loads(fetch("role.json").decode("utf-8"))
+            prompt = fetch("prompt.md").decode("utf-8")
+            try:
+                plan = fetch("plan.md").decode("utf-8")
+            except urllib.error.HTTPError as exc:
+                if exc.code != 404:
+                    raise
+                plan = ""
         except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, UnicodeError, OSError) as exc:
             raise InstallError(f"cannot load role package {location}: {exc}") from exc
+        plan_text: str | None = plan
     else:
         root = pathlib.Path(location).expanduser().resolve()
         config = read_json(root / "role.json")
         prompt = (root / "prompt.md").read_text(encoding="utf-8")
+        plan_path = root / "plan.md"
+        plan_text = plan_path.read_text(encoding="utf-8") if plan_path.is_file() else None
     if not isinstance(config, dict) or not isinstance(prompt, str) or not prompt.strip():
         raise InstallError("role package requires role.json and a nonempty prompt.md")
     config["prompt"] = prompt
+    if plan_text and plan_text.strip():
+        config["plan"] = plan_text
     validate_role(config)
     return config
 
@@ -80,6 +94,8 @@ def validate_role(role: dict) -> None:
     for name, harness in harnesses.items():
         if name not in ("copilot", "claude") or not isinstance(harness, dict) or not isinstance(harness.get("tools"), list) or not all(isinstance(tool, str) and tool for tool in harness["tools"]):
             raise InstallError(f"invalid harness configuration: {name}")
+            if not str(role.get("plan", "")).strip():
+                raise InstallError("a separate planning view needs a plan.md with the planning instructions")
         if name == "copilot" and harness.get("planning") == "separate-view":
             if not isinstance(role.get("plan_name"), str) or not isinstance(harness.get("plan_tools"), list):
                 raise InstallError("separate planning view needs plan_name and plan_tools")
@@ -448,69 +464,32 @@ def uninstall_private_skill(role: dict, home: pathlib.Path | None = None) -> Non
     paths["manifest"].unlink()
 
 
-def common_body(role: dict, skill: pathlib.Path, helper: pathlib.Path, planning: bool = False) -> str:
-    title = role["name"]
-    root_flag = home_argument(skill.parent.parent.parent)
-    skill_config = role.get("skill")
-    skill_text = ""
-    if skill_config:
-        skill_text = f"""
-## Role capability
+def render_body(role: dict, planning: bool, home: pathlib.Path | None) -> str:
+    """Fill the package's own text with the paths only the installer knows."""
+    paths = role_paths(role, home)
+    values = {"ROLE_ID": role["id"]}
+    if role.get("skill"):
+        values["SKILL_DIR"] = str(paths["skill"])
+        values["HELPER"] = str(paths["bin"])
+    text = role["prompt"]
+    if planning and role.get("plan"):
+        text = text.rstrip() + "\n\n" + role["plan"].strip() + "\n"
 
-This role loads its private capability from:
+    def substitute(match: re.Match[str]) -> str:
+        key = match.group(1)
+        if key not in values:
+            reason = "; it exists only for a role that declares a skill" if key in ("SKILL_DIR", "HELPER") else ""
+            raise InstallError(f"{role['id']}: placeholder {{{{{key}}}}} is not available{reason}")
+        return values[key]
 
-```
-{skill}/SKILL.md
-```
-
-Read it before work and follow its selected references relative to that directory.
-If it cannot be read, say which path failed and stop; do not substitute remembered
-procedures, another skill or another role. Recovery downloads public content from
-{skill_config['source']} and writes only this role's configured capability.
-Explain that machine change and ask approval before running:
-
-```
-python3 {helper} --skill-only{root_flag}
-```
-
-Then run `python3 {helper} --skill-only --check{root_flag}`. The helper is bound
-to this role's private package, so it does not consult a catalog or install any
-other role or skill. Package recovery does not itself run operational setup; the
-loaded capability decides when its procedures apply.
-"""
-    handoff = f"""
-When the plan is complete, call `request_agent_handoff` with message "The plan is
-ready. How do you want to continue?" and one choice: label "Start {title} work",
-agent "{title}", prompt "Follow the approved plan above, verify each step, and
-stop if reality differs." This requires the harness handoff capability.
-""" if planning else ""
-    planning_text = """
-## When planning
-
-Investigate without implementing. Return evidence, assumptions, numbered steps
-with verification, risks/rollback and open questions. Do not install or change
-anything in a planning-only session. Stop after the plan; execution needs operator
-approval. Claude Code supplies native plan mode with its own shell permissions.
-"""
-    return f"""# {title}
-
-{role['prompt'].strip()}
-{skill_text}
-## Constraints
-
-- Stay in this role; its own prompt and configured capabilities govern the work.
-- Installation or recovery permission is not approval for unrelated changes.
-- An approved plan stops if observed state contradicts its assumptions.
-- Never invent a check or verification result; label unverified work clearly.
-{planning_text}{handoff}
-"""
+    return PLACEHOLDER.sub(substitute, text)
 
 
 def frontmatter_value(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def render_copilot(role: dict, skill: pathlib.Path, helper: pathlib.Path, planning: bool) -> str:
+def render_copilot(role: dict, planning: bool, home: pathlib.Path | None) -> str:
     name = role["plan_name"] if planning else role["name"]
     harness = role["harnesses"]["copilot"]
     tools = harness["plan_tools"] if planning else harness["tools"]
@@ -524,10 +503,10 @@ def render_copilot(role: dict, skill: pathlib.Path, helper: pathlib.Path, planni
         "disable-model-invocation: true",
     ]
     header.append("---")
-    return "\n".join(header) + "\n\n" + common_body(role, skill, helper, planning)
+    return "\n".join(header) + "\n\n" + render_body(role, planning, home)
 
 
-def render_claude(role: dict, skill: pathlib.Path, helper: pathlib.Path) -> str:
+def render_claude(role: dict, home: pathlib.Path | None) -> str:
     header = [
         "---",
         f"name: {role['id']}",
@@ -536,17 +515,18 @@ def render_claude(role: dict, skill: pathlib.Path, helper: pathlib.Path) -> str:
         "permissionMode: default",
         "---",
     ]
-    return "\n".join(header) + "\n\n" + common_body(role, skill, helper)
+    # The same role enters Claude Code's plan mode, so it carries plan.md too.
+    return "\n".join(header) + "\n\n" + render_body(role, True, home)
 
 
-def expected_agents(role: dict, harness: str, skill: pathlib.Path, helper: pathlib.Path, home: pathlib.Path) -> dict[pathlib.Path, str]:
+def expected_agents(role: dict, harness: str, home: pathlib.Path) -> dict[pathlib.Path, str]:
     if harness == "copilot":
         target = home / ".copilot" / "agents"
-        outputs = {target / f"{role['name']}.agent.md": render_copilot(role, skill, helper, False)}
+        outputs = {target / f"{role['name']}.agent.md": render_copilot(role, False, home)}
         if role["harnesses"]["copilot"].get("planning") == "separate-view":
-            outputs[target / f"{role['plan_name']}.agent.md"] = render_copilot(role, skill, helper, True)
+            outputs[target / f"{role['plan_name']}.agent.md"] = render_copilot(role, True, home)
         return outputs
-    return {home / ".claude" / "agents" / f"{role['id']}.md": render_claude(role, skill, helper)}
+    return {home / ".claude" / "agents" / f"{role['id']}.md": render_claude(role, home)}
 
 
 def agent_manifest_path(role: dict, harness: str, home: pathlib.Path) -> pathlib.Path:
@@ -560,7 +540,7 @@ def managed_agents(role: dict, harness: str, home: pathlib.Path) -> dict[pathlib
     manifest = read_json(manifest_path)
     if manifest.get("role") != role["id"] or manifest.get("harness") != harness or not isinstance(manifest.get("files"), dict):
         raise InstallError("agent manifest role/harness/files mismatch")
-    allowed = set(expected_agents(role, harness, role_paths(role, home)["skill"], role_paths(role, home)["bin"], home))
+    allowed = set(expected_agents(role, harness, home))
     result = {}
     for name, digest in manifest["files"].items():
         if not isinstance(name, str) or not isinstance(digest, str) or not re.fullmatch(r"[0-9a-f]{64}", digest):
@@ -575,7 +555,7 @@ def managed_agents(role: dict, harness: str, home: pathlib.Path) -> dict[pathlib
 def install_agents(role: dict, harness: str, home: pathlib.Path, reset: bool) -> None:
     paths = role_paths(role, home)
     previous = managed_agents(role, harness, home)
-    expected = expected_agents(role, harness, paths["skill"], paths["bin"], home)
+    expected = expected_agents(role, harness, home)
     manifest_path = agent_manifest_path(role, harness, home)
     if previous and set(previous) != set(expected):
         raise InstallError(f"installed {role['id']}/{harness} agent layout differs; use --uninstall before switching layouts")
@@ -601,7 +581,7 @@ def install_agents(role: dict, harness: str, home: pathlib.Path, reset: bool) ->
 def check_agents(role: dict, harness: str, home: pathlib.Path) -> None:
     paths = role_paths(role, home)
     previous = managed_agents(role, harness, home)
-    expected = expected_agents(role, harness, paths["skill"], paths["bin"], home)
+    expected = expected_agents(role, harness, home)
     if set(previous) != set(expected):
         raise InstallError(f"missing agent installation manifest for {role}/{harness}")
     for path, content in expected.items():
@@ -686,10 +666,13 @@ def main(argv: list[str] | None = None) -> int:
             skill = role_paths(role, home)["skill"]
         if args.harness:
             package = role_paths(role, home)["package"]
-            secure_file(package / "role.json", json.dumps({key: value for key, value in role.items() if key != "prompt"}, indent=2, sort_keys=True) + "\n")
+            metadata = {key: value for key, value in role.items() if key not in ("prompt", "plan")}
+            secure_file(package / "role.json", json.dumps(metadata, indent=2, sort_keys=True) + "\n")
             secure_file(package / "prompt.md", role["prompt"])
+            if role.get("plan"):
+                secure_file(package / "plan.md", role["plan"])
             existing = managed_agents(role, args.harness, home)
-            expected = expected_agents(role, args.harness, skill, role_paths(role, home)["bin"], home)
+            expected = expected_agents(role, args.harness, home)
             for path in expected:
                 if path.exists() and path not in existing and not args.reset:
                     raise InstallError(f"unmanaged agent file will not be overwritten: {path}")
