@@ -77,6 +77,29 @@ this catalog nor a checkout. It fetches only the configured directory. What the
 capability's own procedures say, including any setup step, is the capability's
 business and is followed when it says so.
 
+### Keeping a capability current
+
+At the start of every session the role checks whether a newer version of its
+capability exists:
+
+```bash
+python3 <private-bin>/<id>-install.py --update-check
+```
+
+This makes one request to the capability's source and downloads nothing. It
+prints one of three results:
+
+| Result | What the role does |
+| --- | --- |
+| `current` | Nothing. It does not mention it. |
+| `unknown` | Carries on with the installed copy and notes the reason under **Unverified**. |
+| `update available` | Tells you in one line and asks whether to install the update. |
+
+The role never installs an update on its own. A newer capability can change how
+the role works, so that is your decision. If you say yes, the role runs its
+recovery command, which installs the latest version, and then reads the
+capability again.
+
 ## Check, update and remove
 
 ```bash

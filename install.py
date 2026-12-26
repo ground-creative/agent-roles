@@ -377,6 +377,40 @@ def github_repository(source: str) -> tuple[str, str] | None:
     return (match.group(1), match.group(2)) if match else None
 
 
+def remote_skill_head(role: dict, manifest: dict) -> str | None:
+    """Return the commit the skill's branch points at now, or None when unknown."""
+    skill = role.get("skill")
+    if not skill:
+        return None
+    repository = github_repository(manifest.get("source") or skill["source"])
+    ref = manifest.get("ref") or skill["ref"]
+    if not repository or not isinstance(ref, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", ref) or ".." in ref.split("/"):
+        return None
+    owner, name = repository
+    request = urllib.request.Request(f"https://api.github.com/repos/{owner}/{name}/commits/{ref}", headers={"User-Agent": f"agent-roles/{VERSION}", "Accept": "application/vnd.github+json"})
+    try:
+        with urllib.request.urlopen(request, timeout=10) as response:
+            head = json.load(response).get("sha")
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, AttributeError, OSError):
+        return None
+    return head if isinstance(head, str) and re.fullmatch(r"[0-9a-f]{40}", head) else None
+
+
+def check_skill_update(role: dict, home: pathlib.Path) -> str:
+    """Report whether the installed skill is current. Changes nothing."""
+    manifest = read_json(role_paths(role, home)["manifest"])
+    check_private_skill(role, home)
+    installed = manifest.get("commit")
+    if not isinstance(installed, str) or not re.fullmatch(r"[0-9a-f]{40}", installed):
+        return "unknown: the installed skill did not come from a pinned commit"
+    head = remote_skill_head(role, manifest)
+    if head is None:
+        return "unknown: the skill source could not be reached"
+    if head == installed:
+        return f"current: {manifest['skill']} at {installed[:12]}"
+    return f"update available: {manifest['skill']} is at {installed[:12]} and the source is at {head[:12]}"
+
+
 def fetch_selected_skill(role: dict, source: str | None, ref: str | None, staging: pathlib.Path) -> dict:
     """Fetch only the configured skill subtree for this role package."""
     skill = role["skill"]
@@ -689,6 +723,7 @@ def build_role_parser() -> argparse.ArgumentParser:
     parser.add_argument("--home", type=pathlib.Path, help=argparse.SUPPRESS)
     parser.add_argument("--skill-only", action="store_true", help="recover/update only the selected role's skill")
     parser.add_argument("--check", action="store_true", help="verify selected installation; change nothing")
+    parser.add_argument("--update-check", action="store_true", help="report whether this role's skill is current; changes nothing and downloads nothing")
     parser.add_argument("--uninstall", action="store_true", help="remove only unchanged files owned by this role/harness")
     parser.add_argument("--reset", action="store_true", help="explicitly permit replacing an existing installation")
     return parser
@@ -717,14 +752,17 @@ def role_command(argv: list[str]) -> int:
         parser.error("--uninstall cannot be combined with --check or --reset")
     if args.check and args.reset:
         parser.error("--check cannot be combined with --reset")
-    if not args.skill_only and not args.harness:
-        parser.error("--harness is required unless --skill-only is used")
+    for other in ("check", "uninstall", "reset"):
+        if args.update_check and getattr(args, other):
+            parser.error(f"--update-check cannot be combined with --{other.replace('_', '-')}")
+    if not args.skill_only and not args.update_check and not args.harness:
+        parser.error("--harness is required unless --skill-only or --update-check is used")
     home = (args.home or pathlib.Path.home()).expanduser().resolve()
     try:
         if args.package and args.role:
             raise InstallError("choose either --role or --package, not both")
         helper_match = re.fullmatch(r"([a-z0-9]+(?:-[a-z0-9]+)*)-install(?:\.py)?", pathlib.Path(__file__).name)
-        if not args.role and args.skill_only and helper_match:
+        if not args.role and (args.skill_only or args.update_check) and helper_match:
             args.role = helper_match.group(1)
         # An installed helper carries its package privately, so recovery does
         # not depend on this repository, its catalog or the original checkout.
@@ -743,6 +781,11 @@ def role_command(argv: list[str]) -> int:
             elif role.get("skill"):
                 uninstall_private_skill(role, home)
             print(f"uninstalled role={role['id']}" + (f" harness={args.harness}" if args.harness else " skill-only"))
+            return 0
+        if args.update_check:
+            if not role.get("skill"):
+                raise InstallError(f"role {role['id']} has no skill to check")
+            print(check_skill_update(role, home))
             return 0
         if args.check:
             if role.get("skill"):

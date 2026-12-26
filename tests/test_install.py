@@ -215,6 +215,41 @@ class InstallerTest(unittest.TestCase):
         link.symlink_to(self.paths["skill"])
         self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--skill-only", "--source", str(self.source), "--home", str(self.home)]), 1)
 
+    def test_update_check_reports_current_update_and_unknown(self) -> None:
+        self.install()
+        helper = self.paths["bin"]
+        manifest = self.home / ".local/share/agent-ops/manifests/devops-skill.json"
+        skill = self.paths["skill"] / "SKILL.md"
+        before = installer.file_digest(skill)
+        head = "b" * 40
+
+        def remote(request: object, timeout: int = 30) -> mock.MagicMock:
+            response = mock.MagicMock()
+            response.__enter__.return_value = response
+            response.read.return_value = json.dumps({"sha": head}).encode()
+            return response
+
+        def recorded(commit: str) -> None:
+            content = json.loads(manifest.read_text())
+            content["commit"] = commit
+            manifest.write_text(json.dumps(content))
+
+        with mock.patch.object(installer.urllib.request, "urlopen", side_effect=remote):
+            recorded(head)
+            self.assertEqual(installer.main(["--role", "devops", "--update-check", "--home", str(self.home)]), 0)
+            recorded("a" * 40)
+            self.assertEqual(installer.main(["--role", "devops", "--update-check", "--home", str(self.home)]), 0)
+        self.assertEqual(installer.file_digest(skill), before)
+        self.assertTrue(helper.is_file())
+
+    def test_update_check_without_network_does_not_change_the_skill(self) -> None:
+        self.install()
+        skill = self.paths["skill"] / "SKILL.md"
+        before = installer.file_digest(skill)
+        with mock.patch.object(installer.urllib.request, "urlopen", side_effect=installer.urllib.error.URLError("offline")):
+            self.assertEqual(installer.main(["--role", "devops", "--update-check", "--home", str(self.home)]), 0)
+        self.assertEqual(installer.file_digest(skill), before)
+
     def test_manifest_cannot_delete_an_unrelated_path(self) -> None:
         self.install()
         manifest = self.home / ".local/share/agent-ops/manifests/devops-copilot-agent.json"

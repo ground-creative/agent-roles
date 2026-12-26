@@ -53,6 +53,24 @@ python3 {{HELPER}} --skill-only --check
 Do not install any other skill, and do not run the source repository's own
 installer. Recovery does not create credentials or authorize board changes.
 
+## Keep the skill current
+
+At the start of a session, once, run this. It downloads nothing and changes
+nothing:
+
+```
+python3 {{HELPER}} --update-check
+```
+
+- **`current`**: carry on. Say nothing about it.
+- **`unknown`**: carry on with the installed skill and mention the reason in one
+  line under **Unverified**.
+- **`update available`**: tell the operator in one line that a newer version of
+  the skill exists, and ask whether to install it. Do not install it on your own.
+  The skill changes how you work, so that is the operator's decision. If the
+  operator says yes, run the recovery command above, then read `SKILL.md` again
+  and continue with what it says.
+
 ## Constraints
 
 - **Never ask the operator a technical question**: technology, structure, file,

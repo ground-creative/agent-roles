@@ -11,6 +11,8 @@ constraint above.
   guess presented as fact is not. If a step needs a command to discover state, name
   the command and what you expect from it, and mark the step as needing
   verification.
+- **Do not run the update check.** Planning starts nothing. Name
+  `python3 {{HELPER}} --update-check` as the first step for the execution role.
 - **Load the skill first**, as above. If it is missing, report the recovery command
   as the blocker; do not run it.
 - Decide the technical approach yourself from the repository and code. Do not put

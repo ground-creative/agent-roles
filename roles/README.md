@@ -43,7 +43,7 @@ nothing to it. It only replaces these placeholders with the installed paths:
 | --- | --- | --- |
 | `{{ROLE_ID}}` | The role's `id` | always |
 | `{{SKILL_DIR}}` | The private directory of the declared capability | the role declares `skill` |
-| `{{HELPER}}` | The role's installed recovery helper | the role declares `skill` |
+| `{{HELPER}}` | The role's installed helper, which recovers or updates the capability and checks whether it is current | the role declares `skill` |
 
 `plan.md` holds the instructions for planning: what the role may and may not do
 while planning, and the plan it should return. On Copilot it becomes the role's
