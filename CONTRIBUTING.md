@@ -1,30 +1,29 @@
 # Contributing
 
-## Installation model
+## Model
 
-One role is one independent installation. Never make installing Developer imply
-installing Devops, or make either role install unrelated skills from the source
-catalog. The source repository's generic all-skill installer is not used.
+`install.py` is a generic runtime. It must not name a role, a capability, a board
+or a repository other than this one's own catalog. Role specifics belong in a
+package under `roles/`, or in whatever external package is passed with
+`--package`.
 
-Keep operational policy in the selected skill. Role wrappers own private loading,
-selective recovery, host tools, planning and reporting integration. A role has one
-canonical prompt; Copilot planning is a generated view, while Claude uses the same
-role with native plan mode.
+One role is one independent installation. Installing one role never installs
+another role, or any capability beyond the one directory it declares.
 
-## Changes
+## Adding a role
 
-Run before committing:
+Create `roles/<id>/role.json` and `roles/<id>/prompt.md` as described in
+[roles/README.md](roles/README.md), add a line to `roles/index.json`, and give the
+package its own README. Do not add a test that depends on your role unless it
+checks something the generic tests do not already cover.
+
+## Before committing
 
 ```bash
 python3 -m unittest discover -s tests -v
 python3 -m compileall -q install.py tests
-python3 install.py --help
 ```
 
-Tests must use temporary directories and synthetic/local fixtures. Never test
-against real boards, production hosts, private credentials or the developer's
-actual agent installation. Never add downloaded skills to this repository.
-
-When adding a role, prove selective installation and removal for that role alone,
-correct skill reference closure, host frontmatter, no discovery-path leakage and
-the documented planning boundary. Do not introduce blanket permission bypasses.
+Tests use temporary packages, sources and homes. Never test against real agent
+folders, boards, hosts or credentials, and never add downloaded capabilities to
+this repository.

@@ -1,142 +1,132 @@
 # Agent Roles
 
-Install one portable role on Copilot or Claude Code. The first two roles are
-Developer and Devops. They are **independent installations**, not a mandatory
-bundle. A future catalog can add roles without changing their installation model.
+A generic installer for portable agent roles, plus a catalog of role packages.
+Each role is an **independent package**: install one by ID, and nothing else is
+installed or implied. Roles in this catalog are examples of the model, not the
+reason the repository exists.
 
-Each role loads its private runtime skill from
-[ground-creative/agent-skills](https://github.com/ground-creative/agent-skills):
+## What a role is
 
-| Role | Only skill installed | Copilot | Claude Code |
-| --- | --- | --- | --- |
-| `developer` | `skills/dev-rules` | Developer and Developer-Plan | `developer` |
-| `devops` | `skills/devops-rules` | Devops and Devops-Plan | `devops` |
+A role package is a directory with two files:
 
-The source skill repository is not changed, cloned or installed wholesale. A
-snapshot may be downloaded temporarily, but only the selected role's complete
-skill subtree is extracted. The other role and unrelated skills are not installed.
+```text
+roles/<id>/
+├── role.json    identity, per-harness tools, planning mode, optional capability
+└── prompt.md    the role's own instructions
+```
+
+`install.py` knows nothing about individual roles. It reads a package, renders the
+agent file for the chosen harness, and installs the result. Roles are selected from
+this repository's catalog (`roles/index.json`) or taken directly from any other
+directory or URL with `--package`.
+
+A role needs no capability. When `role.json` declares an optional `skill`, the
+installer also fetches that one configured directory from its source repository
+and keeps it private to the role. See [roles/README.md](roles/README.md) for the
+package format.
 
 ## Install one role
 
-No clone of either repository is needed. Download the standalone installer once,
-then choose **one** role and **one** harness:
+No clone is needed. Download the installer once, then name one role and one harness:
 
 ```bash
 curl -fL https://raw.githubusercontent.com/ground-creative/agent-roles/main/install.py -o /tmp/agent-role-install.py
-python3 /tmp/agent-role-install.py --role devops --harness copilot
-python3 /tmp/agent-role-install.py --role devops --harness claude
-python3 /tmp/agent-role-install.py --role developer --harness copilot
-python3 /tmp/agent-role-install.py --role developer --harness claude
+python3 /tmp/agent-role-install.py --role <id> --harness copilot
+python3 /tmp/agent-role-install.py --role <id> --harness claude
 ```
 
-To install both harnesses for the same role, run that role once per harness. To
-install Developer as well, run its command separately. No bundle is implied.
+Install a role that is not in this catalog by giving its package location:
 
-For development from this checkout, the equivalent is `python3 install.py ...`.
-Python 3.10+ and network access to GitHub are required for normal installation.
-No Git client or third-party Python package is needed. Installation does not
-create credentials, boards, host records or SSH keys.
+```bash
+python3 /tmp/agent-role-install.py --package https://example.com/roles/<id> --harness copilot
+python3 /tmp/agent-role-install.py --package ./path/to/role --harness claude
+```
 
-Existing unmanaged agents, modified managed agents or modified skill installations
-are not silently overwritten. Use `--check` to inspect an installation without
-changing it. `--reset` is an explicit replacement choice, not a default update path.
+Python 3.10+ and network access to GitHub are required. No Git client or
+third-party Python package is needed. Installing a role does not create
+credentials, boards, host records or keys.
 
 ## Use the installed role
 
-| Role | Harness | Execution | Planning |
-| --- | --- | --- | --- |
-| Devops | Copilot | Select **Devops** | Select **Devops-Plan**, then hand off to Devops |
-| Developer | Copilot | Select **Developer** | Select **Developer-Plan**, then hand off to Developer |
-| Devops | Claude Code | `claude --agent devops` | `claude --agent devops --permission-mode plan` |
-| Developer | Claude Code | `claude --agent developer` | `claude --agent developer --permission-mode plan` |
+| Harness | Execution | Planning |
+| --- | --- | --- |
+| Copilot | Select the role in the agent picker | Select its `-Plan` entry, if the package defines one |
+| Claude Code | `claude --agent <id>` | `claude --agent <id> --permission-mode plan` |
 
-Copilot's four possible entries are generated views of only two role prompts.
-Planning uses read/search/web/question tools, not execution or file-writing tools.
-The planning-to-execution button uses `request_agent_handoff`: enable
-`chat.agentHost.handoffs.enabled` in VS Code User settings, then start a new chat.
-This Agent Host handoff capability is experimental and must be available in your
-Copilot version. Without it, select the matching execution role yourself and ask
-it to follow the approved plan; the plan remains in the same chat.
+Planning is a property of the package. On Copilot a package may define a separate
+read-only planning view that hands off to the execution role through
+`request_agent_handoff`; that requires `chat.agentHost.handoffs.enabled` and a new
+chat, and is an experimental harness capability. Without it, select the execution
+role yourself and ask it to follow the approved plan. Claude Code uses its native
+plan mode on the same role, which can run exploratory shell commands under its own
+permission rules.
 
-Claude uses the same selected role in native plan mode. Native Claude planning can
-run exploratory shell commands under its permission rules; it is not the same
-no-process boundary as the Copilot planning view.
+## Optional capability recovery
 
-## Recover a missing skill
-
-The installed agent checks its configured private skill first. If present, it loads
-it without downloading anything. If missing, it offers the exact recovery command
-and asks before writing to the machine. For example, Devops runs only:
+If a role declares a `skill` and that private copy is missing, the role explains
+the download and asks approval before running:
 
 ```bash
-python3 <private-bin>/devops-install.py --role devops --skill-only --ref main
+python3 <private-bin>/<id>-install.py --skill-only
 ```
 
-Developer substitutes `--role developer` and its helper is `developer-install.py`.
-The strict Copilot planning view cannot recover a skill itself; it reports the
-command for the execution role instead.
+The helper uses the role package saved at install time, so recovery needs neither
+this catalog nor a checkout. It fetches only the configured directory. What the
+capability's own procedures say, including any setup step, is the capability's
+business and is followed when it says so.
 
-After a skill loads, its instructions govern the work. Both skills' setup
-references are followed before board work or when their authentication/tooling
-conditions apply. Package installation does not itself run credential setup.
+## Check, update and remove
 
-## Private paths and source provenance
+```bash
+python3 /tmp/agent-role-install.py --role <id> --harness copilot --check
+python3 /tmp/agent-role-install.py --role <id> --harness copilot --uninstall
+python3 /tmp/agent-role-install.py --role <id> --skill-only --check
+```
 
-By default, files live below `${XDG_DATA_HOME:-$HOME/.local/share}/agent-ops`:
+Re-running an install command updates that role. Modified or unmanaged files are
+never overwritten silently; `--reset` is an explicit choice to replace them.
+Uninstall removes only files this installer owns for that role and harness, and
+removes the role's private capability when no installed harness still uses it.
+
+## Where files live
+
+By default, below `${XDG_DATA_HOME:-$HOME/.local/share}/agent-ops` (override with
+`AGENT_OPS_HOME`):
 
 ```text
-private-skills/dev-rules/
-private-skills/devops-rules/
-manifests/
-bin/developer-install.py
-bin/devops-install.py
+private-skills/<capability>/   one optional capability per role that declares one
+packages/<id>/                 the saved role package, used for recovery
+manifests/                    source, version and digests of what is installed
+bin/<id>-install.py            the role's recovery helper
 ```
 
-Set `AGENT_OPS_HOME` before installation/recovery to use a different private root.
-The generated agent contains the expanded absolute path. The private skill is not
-linked into `~/.agents/skills`, `~/.copilot/skills`, `~/.claude/skills` or project
-skill-discovery folders. Non-discovery is not an OS security boundary.
+Agents go to the harness's user agent folder: `~/.copilot/agents` or
+`~/.claude/agents`. Capabilities are not linked into any skill-discovery folder.
+That keeps them out of other agents' skill lists; it is not an access-control
+boundary.
 
-Each manifest records the source repository, requested ref, resolved commit where
-available, skill version and per-file/content digests. Updates use staging and
-restore the prior installation on failure. No credentials or environment records
-belong in the manifests.
-
-## Check, update and remove one role
-
-```bash
-python3 install.py --role devops --harness copilot --check
-python3 install.py --role devops --harness copilot --ref main
-python3 install.py --role devops --harness copilot --uninstall
-python3 install.py --role devops --skill-only --check
-```
-
-Uninstall refuses to delete modified files and removes only files owned by the
-selected role/harness. Removing one role does not remove the other.
-
-## Development and tests
+## Development
 
 ```bash
 python3 -m unittest discover -s tests -v
 python3 -m compileall -q install.py tests
 ```
 
-Tests use temporary home directories and a local skill-source fixture; they never
-install into the developer's actual agent directories. `install.py` is a single downloadable file; it embeds
-the role definitions so a runtime checkout is not required.
+Tests build temporary role packages, skill sources and homes; they never touch
+real agent folders, boards, hosts or credentials.
 
-## Role behavior
+## Catalog
 
-The loaded skills remain authoritative. Devops supports board-first activity and
-repository-first work. Developer normally triages assigned cards from the project
-repository declaration and supports the skill's no-repository draft flow. The
-current skills also contain explicit boardless exceptions; this package does not
-secretly rewrite those policies. Board URLs, project names and account identities
-come from the selected work context, never from these portable role definitions.
+The roles currently in this repository. Each is independent; see its own README.
 
-## Future roles
+| ID | Role | Optional capability |
+| --- | --- | --- |
+| `developer` | [Developer](roles/developer/README.md) | `dev-rules` |
+| `devops` | [Devops](roles/devops/README.md) | `devops-rules` |
 
-A future role needs an ID, description, harness tools, canonical role prompt and
-exactly one skill mapping. It should be possible to install it by ID without
-installing Developer, Devops or unrelated catalog skills. Role-specific operational
-procedures belong in their skills, not in the shared installer.
+To add a role, create `roles/<id>/` and add one line to `roles/index.json`. The
+installer does not change.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE).

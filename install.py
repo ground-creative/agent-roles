@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Install one portable agent role and only its assigned private skill.
+"""Install one role package on a supported agent harness.
 
 Examples (from a source checkout):
-    python3 install.py --role devops --harness copilot
-    python3 install.py --role devops --harness claude
-    python3 install.py --role developer --harness copilot --check
-    python3 install.py --role devops --harness claude --uninstall
+    python3 install.py --role example --harness copilot
+    python3 install.py --role example --harness claude
+    python3 install.py --package ./roles/example --harness copilot --check
 
-An installed execution agent can recover only its own missing skill with:
-    python3 <private-bin>/<role>-install.py --role <role> --skill-only
+An installed role can recover only its own configured missing capability with:
+    python3 <private-bin>/<role>-install.py --skill-only
 
-No command installs a bundle implicitly. Git and third-party Python packages are
-not required. Downloads are snapshots in a temporary directory, never clones.
+No command installs a bundle implicitly. Role metadata, prompts and capabilities
+live in independent packages, not in this runtime. Git and third-party packages
+are not required. Downloads are temporary snapshots, never clones.
 """
 
 from __future__ import annotations
@@ -31,32 +31,8 @@ import urllib.error
 import urllib.request
 import zipfile
 
-VERSION = "0.1.0"
-DEFAULT_SOURCE = "https://github.com/ground-creative/agent-skills"
-DEFAULT_REF = "main"
-SOURCE_ARCHIVE = "https://codeload.github.com/ground-creative/agent-skills/zip/refs/heads/{ref}"
-COMMIT_ARCHIVE = "https://codeload.github.com/ground-creative/agent-skills/zip/{commit}"
-ROLES = {
-    "developer": {
-        "name": "Developer",
-        "plan_name": "Developer-Plan",
-        "skill": "dev-rules",
-        "description": "Implement, test, document and deliver repository changes through the project board. Use for coding, debugging, repository maintenance, pull requests and development board work.",
-        "argument_hint": "What to build, fix or follow up — name the project or repository and the requested outcome",
-        "copilot_tools": ["read", "edit", "search", "execute", "web", "todo"],
-        "claude_tools": ["Read", "Edit", "Write", "Grep", "Glob", "Bash", "WebFetch", "WebSearch", "TodoWrite"],
-    },
-    "devops": {
-        "name": "Devops",
-        "plan_name": "Devops-Plan",
-        "skill": "devops-rules",
-        "description": "Deploy, verify, roll back, audit or debug a live host or deployment; review and merge a developer's change; check a board or report what is ready to ship or what broke in production.",
-        "argument_hint": "What needs doing — name the project or repository and the deployment, review, board or production question",
-        "copilot_tools": ["read", "edit", "search", "execute", "web", "browser", "todo", "ms-azuretools.vscode-containers/containerToolsConfig", "ms-python.python/getPythonEnvironmentInfo", "ms-python.python/getPythonExecutableCommand", "ms-python.python/installPythonPackage", "ms-python.python/configurePythonEnvironment"],
-        "claude_tools": ["Read", "Edit", "Write", "Grep", "Glob", "Bash", "WebFetch", "WebSearch", "TodoWrite"],
-    },
-}
-PLAN_TOOLS = ["read", "search", "web", "vscode/askQuestions", "execute/getTerminalOutput", "execute/testFailure", "request_agent_handoff"]
+VERSION = "0.2.0"
+DEFAULT_CATALOG = "https://raw.githubusercontent.com/ground-creative/agent-roles/main/roles"
 MAX_DOWNLOAD = 32 * 1024 * 1024
 MAX_EXTRACTED = 32 * 1024 * 1024
 MAX_FILES = 1000
@@ -70,6 +46,82 @@ class InstallError(RuntimeError):
     """An expected, safely reported installation failure."""
 
 
+def load_role_package(location: str) -> dict:
+    """Load one independent package from a local directory or URL prefix."""
+    if "://" in location:
+        base = location.rstrip("/")
+        try:
+            with urllib.request.urlopen(urllib.request.Request(base + "/role.json", headers={"User-Agent": f"agent-roles/{VERSION}"}), timeout=30) as response:
+                config = json.load(response)
+            with urllib.request.urlopen(urllib.request.Request(base + "/prompt.md", headers={"User-Agent": f"agent-roles/{VERSION}"}), timeout=30) as response:
+                prompt = response.read().decode("utf-8")
+        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, UnicodeError, OSError) as exc:
+            raise InstallError(f"cannot load role package {location}: {exc}") from exc
+    else:
+        root = pathlib.Path(location).expanduser().resolve()
+        config = read_json(root / "role.json")
+        prompt = (root / "prompt.md").read_text(encoding="utf-8")
+    if not isinstance(config, dict) or not isinstance(prompt, str) or not prompt.strip():
+        raise InstallError("role package requires role.json and a nonempty prompt.md")
+    config["prompt"] = prompt
+    validate_role(config)
+    return config
+
+
+def validate_role(role: dict) -> None:
+    if role.get("schema") != 1 or not isinstance(role.get("id"), str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", role["id"]):
+        raise InstallError("role package needs schema 1 and a lowercase-hyphen id")
+    for field in ("name", "description", "argument_hint"):
+        if not isinstance(role.get(field), str) or not role[field].strip():
+            raise InstallError(f"role package requires nonempty {field}")
+    harnesses = role.get("harnesses")
+    if not isinstance(harnesses, dict) or not harnesses:
+        raise InstallError("role package requires at least one harness")
+    for name, harness in harnesses.items():
+        if name not in ("copilot", "claude") or not isinstance(harness, dict) or not isinstance(harness.get("tools"), list) or not all(isinstance(tool, str) and tool for tool in harness["tools"]):
+            raise InstallError(f"invalid harness configuration: {name}")
+        if name == "copilot" and harness.get("planning") == "separate-view":
+            if not isinstance(role.get("plan_name"), str) or not isinstance(harness.get("plan_tools"), list):
+                raise InstallError("separate planning view needs plan_name and plan_tools")
+    skill = role.get("skill")
+    if skill is not None:
+        if not isinstance(skill, dict) or not all(isinstance(skill.get(field), str) and skill[field] for field in ("source", "path", "ref")):
+            raise InstallError("optional skill requires source, path and ref")
+        path = pathlib.PurePosixPath(skill["path"])
+        if path.is_absolute() or ".." in path.parts or len(path.parts) < 2:
+            raise InstallError("optional skill path must be a safe repository-relative directory")
+
+
+def resolve_role(role_id: str | None, package: str | None, catalog: str, installed: pathlib.Path | None = None) -> dict:
+    if package:
+        return load_role_package(package)
+    if installed and installed.is_dir() and (installed / "role.json").is_file():
+        return load_role_package(str(installed))
+    if not role_id or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", role_id):
+        raise InstallError("choose a role ID or --package URL/path")
+    local = pathlib.Path(__file__).resolve().parent / "roles"
+    if role_id and (local / role_id / "role.json").is_file():
+        return load_role_package(str(local / role_id))
+    if (local / "index.json").is_file():
+        registry = read_json(local / "index.json")
+        entry = registry.get("roles", {}).get(role_id)
+        if not isinstance(entry, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", entry):
+            raise InstallError(f"unknown role in local catalog: {role_id}")
+        return load_role_package(str(local / entry))
+    if "://" not in catalog:
+        raise InstallError("a role package must be supplied when no local catalog exists")
+    base = catalog.rstrip("/")
+    try:
+        with urllib.request.urlopen(urllib.request.Request(base + "/index.json", headers={"User-Agent": f"agent-roles/{VERSION}"}), timeout=30) as response:
+            registry = json.load(response)
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError) as exc:
+        raise InstallError(f"cannot load role catalog {base}: {exc}") from exc
+    entry = registry.get("roles", {}).get(role_id) if isinstance(registry, dict) else None
+    if not isinstance(entry, str) or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", entry):
+        raise InstallError(f"unknown role in catalog: {role_id}")
+    return load_role_package(base + "/" + entry)
+
+
 def private_root(home: pathlib.Path | None = None) -> pathlib.Path:
     home = home or pathlib.Path.home()
     configured = os.environ.get("AGENT_OPS_HOME")
@@ -80,13 +132,15 @@ def private_root(home: pathlib.Path | None = None) -> pathlib.Path:
     return base.resolve() / "agent-ops"
 
 
-def role_paths(role: str, home: pathlib.Path | None = None) -> dict[str, pathlib.Path]:
+def role_paths(role: dict, home: pathlib.Path | None = None) -> dict[str, pathlib.Path]:
     root = private_root(home)
+    role_id = role["id"]
     return {
-        "skill": root / "private-skills" / ROLES[role]["skill"],
-        "manifest": root / "manifests" / f"{role}-skill.json",
-        "bin": root / "bin" / f"{role}-install.py",
-        "agent_manifest": root / "manifests" / f"{role}-agent.json",
+        "skill": root / "private-skills" / pathlib.PurePosixPath(role["skill"]["path"]).name if role.get("skill") else root / "private-skills" / role_id,
+        "manifest": root / "manifests" / f"{role_id}-skill.json",
+        "bin": root / "bin" / f"{role_id}-install.py",
+        "package": root / "packages" / role_id,
+        "agent_manifest": root / "manifests" / f"{role_id}-agent.json",
     }
 
 
@@ -139,7 +193,7 @@ def parse_frontmatter(skill: pathlib.Path) -> dict[str, str]:
     return result
 
 
-def validate_skill(skill: pathlib.Path, expected_name: str) -> dict[str, str]:
+def validate_skill(skill: pathlib.Path, expected_name: str) -> dict[str, object]:
     """Validate one complete skill; fail before anything becomes active."""
     if not skill.is_dir() or skill.is_symlink():
         raise InstallError(f"missing private skill directory: {skill}")
@@ -214,21 +268,21 @@ def home_argument(home: pathlib.Path | None) -> str:
     return f" --home {shlex.quote(str(home.resolve()))}" if home is not None else ""
 
 
-def check_private_skill(role: str, home: pathlib.Path | None = None) -> dict:
+def check_private_skill(role: dict, home: pathlib.Path | None = None) -> dict:
     paths = role_paths(role, home)
     manifest = read_json(paths["manifest"])
-    if manifest.get("role") != role or manifest.get("skill") != ROLES[role]["skill"]:
-        raise InstallError(f"manifest does not belong to role {role}")
-    validated = validate_skill(paths["skill"], ROLES[role]["skill"])
+    if manifest.get("role") != role["id"] or manifest.get("skill") != role["skill"]["path"]:
+        raise InstallError(f"manifest does not belong to role {role['id']}")
+    validated = validate_skill(paths["skill"], parse_frontmatter(paths["skill"]).get("name", ""))
     for key in ("version", "digest"):
         if manifest.get(key) != validated[key]:
-            raise InstallError(f"installed {role} skill {key} differs from its manifest")
+            raise InstallError(f"installed {role['id']} skill {key} differs from its manifest")
     if manifest.get("files") != validated["files"]:
-        raise InstallError(f"installed {role} skill files differ from its manifest")
+        raise InstallError(f"installed {role['id']} skill files differ from its manifest")
     return validated
 
 
-def ensure_replaceable(paths: dict[str, pathlib.Path], role: str, reset: bool, home: pathlib.Path | None = None) -> None:
+def ensure_replaceable(paths: dict[str, pathlib.Path], role: dict, reset: bool, home: pathlib.Path | None = None) -> None:
     skill, manifest = paths["skill"], paths["manifest"]
     if not skill.exists() and not manifest.exists():
         return
@@ -238,13 +292,16 @@ def ensure_replaceable(paths: dict[str, pathlib.Path], role: str, reset: bool, h
         # A role explicitly recovering its missing skill may reuse its manifest.
         return
     if not skill.is_dir() or not manifest.is_file():
-        raise InstallError(f"unmanaged destination for {role}: {skill}; inspect it or explicitly choose --reset")
+        raise InstallError(f"unmanaged destination for {role['id']}: {skill}; inspect it or explicitly choose --reset")
     check_private_skill(role, home)
 
 
 def extract_selected_skill(archive: pathlib.Path, selected: str, target: pathlib.Path) -> None:
-    """Extract only skills/<selected>/, never any other catalog directory."""
-    prefix = f"skills/{selected}/"
+    """Extract only the configured skill path, never a sibling directory."""
+    selected_path = pathlib.PurePosixPath(selected)
+    if selected_path.is_absolute() or ".." in selected_path.parts or len(selected_path.parts) < 2:
+        raise InstallError("unsafe selected skill path")
+    prefix = selected_path.as_posix().rstrip("/") + "/"
     found = False
     total = 0
     count = 0
@@ -256,11 +313,11 @@ def extract_selected_skill(archive: pathlib.Path, selected: str, target: pathlib
             if not member.filename.startswith(parts[0] + "/" + prefix):
                 continue
             relative = pathlib.PurePosixPath(*parts[1:])
-            if not relative.parts or relative.parts[0] != "skills" or len(relative.parts) < 2 or relative.parts[1] != selected:
+            if len(relative.parts) < len(selected_path.parts) or relative.parts[:len(selected_path.parts)] != selected_path.parts:
                 raise InstallError(f"archive entry crosses the selected skill boundary: {member.filename}")
             if member.is_dir():
                 continue
-            if len(relative.parts) < 3:
+            if len(relative.parts) == len(selected_path.parts):
                 raise InstallError(f"selected skill has an invalid file entry: {member.filename}")
             mode = member.external_attr >> 16
             file_type = stat.S_IFMT(mode)
@@ -271,7 +328,7 @@ def extract_selected_skill(archive: pathlib.Path, selected: str, target: pathlib
             total += member.file_size
             if count > MAX_FILES or total > MAX_EXTRACTED or member.file_size > MAX_EXTRACTED:
                 raise InstallError("selected skill exceeds archive extraction limits")
-            destination = target.joinpath(*relative.parts[2:])
+            destination = target.joinpath(*relative.parts[len(selected_path.parts):])
             if not destination.resolve().is_relative_to(target.resolve()):
                 raise InstallError(f"archive path traversal refused: {member.filename}")
             destination.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
@@ -279,7 +336,7 @@ def extract_selected_skill(archive: pathlib.Path, selected: str, target: pathlib
                 shutil.copyfileobj(reader, writer, length=1024 * 1024)
             destination.chmod(0o600)
     if not found:
-        raise InstallError(f"snapshot does not contain skills/{selected}/SKILL.md")
+        raise InstallError(f"snapshot does not contain {selected_path.as_posix()}/SKILL.md")
 
 
 def download(url: str, destination: pathlib.Path) -> None:
@@ -297,14 +354,28 @@ def download(url: str, destination: pathlib.Path) -> None:
         raise InstallError(f"could not download a valid source snapshot: {exc}") from exc
 
 
-def fetch_selected_skill(source: str, ref: str, selected: str, staging: pathlib.Path) -> dict:
-    """Fetch/copy only one selected skill and return source provenance."""
-    if source == DEFAULT_SOURCE or source == DEFAULT_SOURCE + ".git":
+def github_repository(source: str) -> tuple[str, str] | None:
+    match = re.fullmatch(r"https://github\.com/([A-Za-z0-9_.-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?", source)
+    return (match.group(1), match.group(2)) if match else None
+
+
+def fetch_selected_skill(role: dict, source: str | None, ref: str | None, staging: pathlib.Path) -> dict:
+    """Fetch only the configured skill subtree for this role package."""
+    skill = role["skill"]
+    source = source or skill["source"]
+    ref = ref or skill["ref"]
+    relative = pathlib.PurePosixPath(skill["path"])
+    if relative.is_absolute() or ".." in relative.parts or len(relative.parts) < 2:
+        raise InstallError("unsafe skill path in role package")
+    selected = relative.name
+    repository = github_repository(source)
+    if repository:
+        owner, name = repository
         if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", ref) or ".." in ref.split("/"):
             raise InstallError("unsafe source ref")
         commit = ref if re.fullmatch(r"[0-9a-fA-F]{40}", ref) else None
         if commit is None:
-            url = f"https://api.github.com/repos/ground-creative/agent-skills/commits/{ref}"
+            url = f"https://api.github.com/repos/{owner}/{name}/commits/{ref}"
             request = urllib.request.Request(url, headers={"User-Agent": f"agent-roles/{VERSION}", "Accept": "application/vnd.github+json"})
             try:
                 with urllib.request.urlopen(request, timeout=30) as response:
@@ -314,35 +385,36 @@ def fetch_selected_skill(source: str, ref: str, selected: str, staging: pathlib.
             if not isinstance(resolved, str) or not re.fullmatch(r"[0-9a-f]{40}", resolved):
                 raise InstallError("source did not return an immutable commit")
             commit = resolved
-        archive_url = COMMIT_ARCHIVE.format(commit=commit)
+        archive_url = f"https://codeload.github.com/{owner}/{name}/zip/{commit}"
         with tempfile.TemporaryDirectory(prefix="agent-role-source-") as temporary:
             archive = pathlib.Path(temporary) / "source.zip"
             download(archive_url, archive)
-            extract_selected_skill(archive, selected, staging / selected)
-        return {"source": DEFAULT_SOURCE, "ref": ref, "commit": commit}
+            extract_selected_skill(archive, skill["path"], staging / selected)
+        return {"source": source, "ref": ref, "commit": commit}
     local = pathlib.Path(source).expanduser().resolve()
-    selected_source = local / "skills" / selected
+    selected_source = local.joinpath(*relative.parts)
     if not selected_source.is_dir():
-        raise InstallError(f"local source has no skills/{selected}: {local}")
+        raise InstallError(f"local source has no {skill['path']}: {local}")
     staging.mkdir(parents=True, exist_ok=True, mode=0o700)
     shutil.copytree(selected_source, staging / selected, dirs_exist_ok=True, symlinks=False)
     return {"source": str(local), "ref": "local", "commit": None}
 
 
-def install_private_skill(role: str, source: str, ref: str, home: pathlib.Path | None = None, reset: bool = False) -> pathlib.Path:
+def install_private_skill(role: dict, source: str | None = None, ref: str | None = None, home: pathlib.Path | None = None, reset: bool = False) -> pathlib.Path:
     paths = role_paths(role, home)
-    selected = ROLES[role]["skill"]
+    selected = pathlib.PurePosixPath(role["skill"]["path"]).name
     ensure_replaceable(paths, role, reset, home)
     paths["skill"].parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     paths["manifest"].parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-    with tempfile.TemporaryDirectory(prefix=f".{role}-skill-", dir=paths["skill"].parent) as temporary:
+    with tempfile.TemporaryDirectory(prefix=".skill-staging-", dir=paths["skill"].parent) as temporary:
         staging_root = pathlib.Path(temporary)
-        provenance = fetch_selected_skill(source, ref, selected, staging_root)
+        provenance = fetch_selected_skill(role, source, ref, staging_root)
         staging_skill = staging_root / selected
-        validated = validate_skill(staging_skill, selected)
+        capability_name = parse_frontmatter(staging_skill).get("name", "")
+        validated = validate_skill(staging_skill, capability_name)
         staging_helper = staging_root / "role_install.py"
         secure_file(staging_helper, pathlib.Path(__file__).read_text(encoding="utf-8"))
-        manifest = {"format": 1, "installer_version": VERSION, "role": role, "skill": selected, **provenance, **validated}
+        manifest = {"format": 2, "installer_version": VERSION, "role": role["id"], "skill": role["skill"]["path"], **provenance, **validated}
         previous = paths["skill"].with_name(paths["skill"].name + ".previous")
         if previous.exists() or previous.is_symlink():
             raise InstallError(f"rollback destination is occupied: {previous}")
@@ -367,7 +439,7 @@ def install_private_skill(role: str, source: str, ref: str, home: pathlib.Path |
     return paths["skill"]
 
 
-def uninstall_private_skill(role: str, home: pathlib.Path | None = None) -> None:
+def uninstall_private_skill(role: dict, home: pathlib.Path | None = None) -> None:
     paths = role_paths(role, home)
     if not paths["manifest"].exists() and not paths["skill"].exists():
         return
@@ -376,10 +448,36 @@ def uninstall_private_skill(role: str, home: pathlib.Path | None = None) -> None
     paths["manifest"].unlink()
 
 
-def common_body(role: str, skill: pathlib.Path, helper: pathlib.Path, planning: bool = False) -> str:
-    info = ROLES[role]
-    title = info["name"]
+def common_body(role: dict, skill: pathlib.Path, helper: pathlib.Path, planning: bool = False) -> str:
+    title = role["name"]
     root_flag = home_argument(skill.parent.parent.parent)
+    skill_config = role.get("skill")
+    skill_text = ""
+    if skill_config:
+        skill_text = f"""
+## Role capability
+
+This role loads its private capability from:
+
+```
+{skill}/SKILL.md
+```
+
+Read it before work and follow its selected references relative to that directory.
+If it cannot be read, say which path failed and stop; do not substitute remembered
+procedures, another skill or another role. Recovery downloads public content from
+{skill_config['source']} and writes only this role's configured capability.
+Explain that machine change and ask approval before running:
+
+```
+python3 {helper} --skill-only{root_flag}
+```
+
+Then run `python3 {helper} --skill-only --check{root_flag}`. The helper is bound
+to this role's private package, so it does not consult a catalog or install any
+other role or skill. Package recovery does not itself run operational setup; the
+loaded capability decides when its procedures apply.
+"""
     handoff = f"""
 When the plan is complete, call `request_agent_handoff` with message "The plan is
 ready. How do you want to continue?" and one choice: label "Start {title} work",
@@ -389,73 +487,21 @@ stop if reality differs." This requires the harness handoff capability.
     planning_text = """
 ## When planning
 
-Investigate without implementing. Return: **What I read**, **What I found**, a
-numbered **Plan** with verification per step, **Risks and rollback**, and **Open
-questions**. Do not bootstrap in a planning-only session: report the missing skill
-and exact recovery command as the blocker. Stop after the plan. The operator's
-approval is required before execution. Claude Code supplies planning as a native
-permission mode; its exploratory shell commands follow that harness's permissions.
+Investigate without implementing. Return evidence, assumptions, numbered steps
+with verification, risks/rollback and open questions. Do not install or change
+anything in a planning-only session. Stop after the plan; execution needs operator
+approval. Claude Code supplies native plan mode with its own shell permissions.
 """
     return f"""# {title}
 
-You are the {title} role. Your procedures live in a skill deliberately **not**
-installed in any discovery path. This prompt supplies role loading, recovery and
-host integration; it does not replace or paraphrase the skill's procedures.
-
-## Load the skill first
-
-Before doing or saying anything else about the requested work, read:
-
-```
-{skill}/SKILL.md
-```
-
-That file is the authority for this role. Follow it exactly. It defines the roles,
-board/repository entry paths, approval boundaries, project startup and reporting.
-Read only the reference the skill tells you to read, when it tells you, by absolute
-path:
-
-```
-{skill}/references/<name>.md
-```
-
-Subdirectories such as `references/standards/` are under the same root. If that
-file cannot be read, stop and say which path failed. Do not reconstruct procedures
-from memory, the conversation, a similar skill or another discovered skill.
-
-## Recover only this role's missing skill
-
-If the configured skill is absent, explain that recovery downloads public content
-from {DEFAULT_SOURCE} and writes only the selected skill below the private root.
-Ask approval before running:
-
-```
-python3 {helper} --role {role} --skill-only --ref main{root_flag}
-```
-
-Then run `python3 {helper} --role {role} --skill-only --check{root_flag}`, read the installed
-`SKILL.md`, and stop if either fails. Do not install another role, another skill,
-or the source repository's catalog-wide installer.
-
-Installation does not create credentials or authorize board/host changes. After the
-skill loads, follow its instructions. Its `references/setup.md` governs board,
-authentication and tooling setup when the skill says that procedure applies.
-
+{role['prompt'].strip()}
+{skill_text}
 ## Constraints
 
-- Stay in the {title} role; the loaded skill decides the current task's boundaries.
-- Never treat installation permission as approval for product, board, credential,
-  scope, ownership, host or production changes.
-- Never hardcode a project board, project name, login or environment in this role.
-- An approved plan is followed step by step; stop and report if observed state
-  differs from its assumptions. Do not silently substitute another procedure.
-
-## Response style
-
-Lead with the outcome. Use short paragraphs and descriptive headings. State exact
-commands, paths and errors. Separate observed facts from assumptions. For every
-action, give its concrete verification result. If verification was not possible,
-say exactly what remains unchecked under **Unverified**. Never invent a result.
+- Stay in this role; its own prompt and configured capabilities govern the work.
+- Installation or recovery permission is not approval for unrelated changes.
+- An approved plan stops if observed state contradicts its assumptions.
+- Never invent a check or verification result; label unverified work clearly.
 {planning_text}{handoff}
 """
 
@@ -464,15 +510,15 @@ def frontmatter_value(value: str) -> str:
     return json.dumps(value, ensure_ascii=False)
 
 
-def render_copilot(role: str, skill: pathlib.Path, helper: pathlib.Path, planning: bool) -> str:
-    info = ROLES[role]
-    name = info["plan_name"] if planning else info["name"]
-    tools = PLAN_TOOLS if planning else info["copilot_tools"]
+def render_copilot(role: dict, skill: pathlib.Path, helper: pathlib.Path, planning: bool) -> str:
+    name = role["plan_name"] if planning else role["name"]
+    harness = role["harnesses"]["copilot"]
+    tools = harness["plan_tools"] if planning else harness["tools"]
     header = [
         "---",
         f"name: {name}",
-        f"description: {frontmatter_value(('Plan without changing anything: ' if planning else '') + info['description'])}",
-        f"argument-hint: {frontmatter_value(info['argument_hint'])}",
+        f"description: {frontmatter_value(('Plan without changing anything: ' if planning else '') + role['description'])}",
+        f"argument-hint: {frontmatter_value(role['argument_hint'])}",
         f"tools: {json.dumps(tools, ensure_ascii=False)}",
         "user-invocable: true",
         "disable-model-invocation: true",
@@ -481,40 +527,38 @@ def render_copilot(role: str, skill: pathlib.Path, helper: pathlib.Path, plannin
     return "\n".join(header) + "\n\n" + common_body(role, skill, helper, planning)
 
 
-def render_claude(role: str, skill: pathlib.Path, helper: pathlib.Path) -> str:
-    info = ROLES[role]
+def render_claude(role: dict, skill: pathlib.Path, helper: pathlib.Path) -> str:
     header = [
         "---",
-        f"name: {role}",
-        f"description: {frontmatter_value(info['description'])}",
-        f"tools: {', '.join(info['claude_tools'])}",
+        f"name: {role['id']}",
+        f"description: {frontmatter_value(role['description'])}",
+        f"tools: {', '.join(role['harnesses']['claude']['tools'])}",
         "permissionMode: default",
         "---",
     ]
     return "\n".join(header) + "\n\n" + common_body(role, skill, helper)
 
 
-def expected_agents(role: str, harness: str, skill: pathlib.Path, helper: pathlib.Path, home: pathlib.Path) -> dict[pathlib.Path, str]:
+def expected_agents(role: dict, harness: str, skill: pathlib.Path, helper: pathlib.Path, home: pathlib.Path) -> dict[pathlib.Path, str]:
     if harness == "copilot":
         target = home / ".copilot" / "agents"
-        info = ROLES[role]
-        return {
-            target / f"{info['name']}.agent.md": render_copilot(role, skill, helper, False),
-            target / f"{info['plan_name']}.agent.md": render_copilot(role, skill, helper, True),
-        }
-    return {home / ".claude" / "agents" / f"{role}.md": render_claude(role, skill, helper)}
+        outputs = {target / f"{role['name']}.agent.md": render_copilot(role, skill, helper, False)}
+        if role["harnesses"]["copilot"].get("planning") == "separate-view":
+            outputs[target / f"{role['plan_name']}.agent.md"] = render_copilot(role, skill, helper, True)
+        return outputs
+    return {home / ".claude" / "agents" / f"{role['id']}.md": render_claude(role, skill, helper)}
 
 
-def agent_manifest_path(role: str, harness: str, home: pathlib.Path) -> pathlib.Path:
-    return role_paths(role, home)["agent_manifest"].with_name(f"{role}-{harness}-agent.json")
+def agent_manifest_path(role: dict, harness: str, home: pathlib.Path) -> pathlib.Path:
+    return role_paths(role, home)["agent_manifest"].with_name(f"{role['id']}-{harness}-agent.json")
 
 
-def managed_agents(role: str, harness: str, home: pathlib.Path) -> dict[pathlib.Path, str]:
+def managed_agents(role: dict, harness: str, home: pathlib.Path) -> dict[pathlib.Path, str]:
     manifest_path = agent_manifest_path(role, harness, home)
     if not manifest_path.exists():
         return {}
     manifest = read_json(manifest_path)
-    if manifest.get("role") != role or manifest.get("harness") != harness or not isinstance(manifest.get("files"), dict):
+    if manifest.get("role") != role["id"] or manifest.get("harness") != harness or not isinstance(manifest.get("files"), dict):
         raise InstallError("agent manifest role/harness/files mismatch")
     allowed = set(expected_agents(role, harness, role_paths(role, home)["skill"], role_paths(role, home)["bin"], home))
     result = {}
@@ -528,13 +572,13 @@ def managed_agents(role: str, harness: str, home: pathlib.Path) -> dict[pathlib.
     return result
 
 
-def install_agents(role: str, harness: str, home: pathlib.Path, reset: bool) -> None:
+def install_agents(role: dict, harness: str, home: pathlib.Path, reset: bool) -> None:
     paths = role_paths(role, home)
     previous = managed_agents(role, harness, home)
     expected = expected_agents(role, harness, paths["skill"], paths["bin"], home)
     manifest_path = agent_manifest_path(role, harness, home)
     if previous and set(previous) != set(expected):
-        raise InstallError(f"installed {role}/{harness} agent layout differs; use --uninstall before switching layouts")
+        raise InstallError(f"installed {role['id']}/{harness} agent layout differs; use --uninstall before switching layouts")
     for path, digest in previous.items():
         if path.is_symlink() or not path.is_file() or file_digest(path) != digest:
             raise InstallError(f"locally modified agent will not be overwritten: {path}")
@@ -544,7 +588,7 @@ def install_agents(role: str, harness: str, home: pathlib.Path, reset: bool) -> 
     backups = {path: path.read_bytes() if path.is_file() and not path.is_symlink() else None for path in expected}
     backups[manifest_path] = manifest_path.read_bytes() if manifest_path.is_file() and not manifest_path.is_symlink() else None
     rendered_digests = {str(path): hashlib.sha256(content.encode("utf-8")).hexdigest() for path, content in expected.items()}
-    manifest = {"format": 1, "installer_version": VERSION, "role": role, "harness": harness, "files": rendered_digests}
+    manifest = {"format": 1, "installer_version": VERSION, "role": role["id"], "harness": harness, "files": rendered_digests}
     try:
         for path, content in expected.items():
             secure_file(path, content)
@@ -554,7 +598,7 @@ def install_agents(role: str, harness: str, home: pathlib.Path, reset: bool) -> 
         raise
 
 
-def check_agents(role: str, harness: str, home: pathlib.Path) -> None:
+def check_agents(role: dict, harness: str, home: pathlib.Path) -> None:
     paths = role_paths(role, home)
     previous = managed_agents(role, harness, home)
     expected = expected_agents(role, harness, paths["skill"], paths["bin"], home)
@@ -565,7 +609,7 @@ def check_agents(role: str, harness: str, home: pathlib.Path) -> None:
             raise InstallError(f"agent is missing or differs from the installation: {path}")
 
 
-def uninstall_agents(role: str, harness: str, home: pathlib.Path) -> None:
+def uninstall_agents(role: dict, harness: str, home: pathlib.Path) -> None:
     owned = managed_agents(role, harness, home)
     for path, digest in owned.items():
         if path.is_symlink() or not path.is_file() or file_digest(path) != digest:
@@ -584,10 +628,12 @@ def check_discovery(home: pathlib.Path, selected: str) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--role", required=True, choices=sorted(ROLES), help="install exactly this role")
+    parser.add_argument("--role", help="one catalog role ID; no bundle or other role is implied")
+    parser.add_argument("--package", help="one role package directory or URL containing role.json and prompt.md")
+    parser.add_argument("--catalog", default=DEFAULT_CATALOG, help=argparse.SUPPRESS)
     parser.add_argument("--harness", choices=("copilot", "claude"), help="agent host; optional with --skill-only")
-    parser.add_argument("--ref", default=DEFAULT_REF, help="skill repository branch, tag or commit")
-    parser.add_argument("--source", default=DEFAULT_SOURCE, help=argparse.SUPPRESS)
+    parser.add_argument("--ref", help="optional skill source branch, tag or commit override")
+    parser.add_argument("--source", help=argparse.SUPPRESS)
     parser.add_argument("--home", type=pathlib.Path, help=argparse.SUPPRESS)
     parser.add_argument("--skill-only", action="store_true", help="recover/update only the selected role's skill")
     parser.add_argument("--check", action="store_true", help="verify selected installation; change nothing")
@@ -602,35 +648,55 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--harness is required unless --skill-only is used")
     home = (args.home or pathlib.Path.home()).expanduser().resolve()
     try:
-        check_discovery(home, ROLES[args.role]["skill"])
+        if args.package and args.role:
+            raise InstallError("choose either --role or --package, not both")
+        helper_match = re.fullmatch(r"([a-z0-9]+(?:-[a-z0-9]+)*)-install(?:\.py)?", pathlib.Path(__file__).name)
+        if not args.role and args.skill_only and helper_match:
+            args.role = helper_match.group(1)
+        # An installed helper carries its package privately, so recovery does
+        # not depend on this repository, its catalog or the original checkout.
+        saved = private_root(home) / "packages" / args.role if args.role else None
+        role = resolve_role(args.role, args.package, args.catalog, saved)
+        if args.harness and args.harness not in role["harnesses"]:
+            raise InstallError(f"role {role['id']} does not support harness {args.harness}")
+        if role.get("skill"):
+            check_discovery(home, pathlib.PurePosixPath(role["skill"]["path"]).name)
         if args.uninstall:
             if args.harness:
-                uninstall_agents(args.role, args.harness, home)
-                remaining = any(managed_agents(args.role, other, home) for other in ("copilot", "claude") if other != args.harness)
-                if not remaining:
-                    uninstall_private_skill(args.role, home)
-            else:
-                uninstall_private_skill(args.role, home)
-            print(f"uninstalled role={args.role}" + (f" harness={args.harness}" if args.harness else " skill-only"))
+                uninstall_agents(role, args.harness, home)
+                remaining = any(managed_agents(role, other, home) for other in role["harnesses"] if other != args.harness)
+                if not remaining and role.get("skill"):
+                    uninstall_private_skill(role, home)
+            elif role.get("skill"):
+                uninstall_private_skill(role, home)
+            print(f"uninstalled role={role['id']}" + (f" harness={args.harness}" if args.harness else " skill-only"))
             return 0
         if args.check:
-            check_private_skill(args.role, home)
+            if role.get("skill"):
+                check_private_skill(role, home)
             if args.harness:
-                check_agents(args.role, args.harness, home)
-            print(f"ok role={args.role}" + (f" harness={args.harness}" if args.harness else " skill-only"))
+                check_agents(role, args.harness, home)
+            print(f"ok role={role['id']}" + (f" harness={args.harness}" if args.harness else " skill-only"))
             return 0
-        skill = install_private_skill(args.role, args.source, args.ref, home, args.reset)
+        if args.skill_only and not role.get("skill"):
+            raise InstallError(f"role {role['id']} has no skill to recover")
+        if role.get("skill"):
+            skill = install_private_skill(role, args.source, args.ref, home, args.reset)
+        else:
+            skill = role_paths(role, home)["skill"]
         if args.harness:
-            # Check collisions before rendering so a rejected agent never leaves
-            # a newly downloaded skill looking like a complete installation.
-            existing = managed_agents(args.role, args.harness, home)
-            expected = expected_agents(args.role, args.harness, skill, role_paths(args.role, home)["bin"], home)
+            package = role_paths(role, home)["package"]
+            secure_file(package / "role.json", json.dumps({key: value for key, value in role.items() if key != "prompt"}, indent=2, sort_keys=True) + "\n")
+            secure_file(package / "prompt.md", role["prompt"])
+            existing = managed_agents(role, args.harness, home)
+            expected = expected_agents(role, args.harness, skill, role_paths(role, home)["bin"], home)
             for path in expected:
                 if path.exists() and path not in existing and not args.reset:
                     raise InstallError(f"unmanaged agent file will not be overwritten: {path}")
-            install_agents(args.role, args.harness, home, args.reset)
-        print(f"installed role={args.role} skill={ROLES[args.role]['skill']}" + (f" harness={args.harness}" if args.harness else " skill-only"))
-        print(f"private skill: {skill}")
+            install_agents(role, args.harness, home, args.reset)
+        print(f"installed role={role['id']}" + (f" harness={args.harness}" if args.harness else " skill-only"))
+        if role.get("skill"):
+            print(f"private skill: {skill}")
         return 0
     except (InstallError, OSError, UnicodeError, zipfile.BadZipFile) as exc:
         print(f"install.py: {exc}", file=sys.stderr)

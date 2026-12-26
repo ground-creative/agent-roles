@@ -1,0 +1,24 @@
+{
+  "schema": 1,
+  "id": "devops",
+  "name": "Devops",
+  "plan_name": "Devops-Plan",
+  "description": "Deploy, verify, roll back, audit or debug a live host or deployment; review and merge a developer's change; check a board or report what is ready to ship or what broke in production.",
+  "argument_hint": "What needs doing — name the project or repository and the deployment, review, board or production question",
+  "skill": {
+    "source": "https://github.com/ground-creative/agent-skills",
+    "path": "skills/devops-rules",
+    "ref": "main"
+  },
+  "harnesses": {
+    "copilot": {
+      "tools": ["read", "edit", "search", "execute", "web", "browser", "todo", "ms-azuretools.vscode-containers/containerToolsConfig", "ms-python.python/getPythonEnvironmentInfo", "ms-python.python/getPythonExecutableCommand", "ms-python.python/installPythonPackage", "ms-python.python/configurePythonEnvironment"],
+      "plan_tools": ["read", "search", "web", "vscode/askQuestions", "execute/getTerminalOutput", "execute/testFailure", "request_agent_handoff"],
+      "planning": "separate-view"
+    },
+    "claude": {
+      "tools": ["Read", "Edit", "Write", "Grep", "Glob", "Bash", "WebFetch", "WebSearch", "TodoWrite"],
+      "planning": "native-mode"
+    }
+  }
+}
