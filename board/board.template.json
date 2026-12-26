@@ -8,16 +8,7 @@
   "description": "Plans and approvals for all repositories. The AI writes the plan, the devops approves it.",
   "fields": [
     {
-      "name": "Title",
-      "type": ""
-    },
-    {
-      "name": "Assignees",
-      "type": ""
-    },
-    {
       "name": "Status",
-      "type": "SingleSelect",
       "options": [
         {
           "name": "Waiting",
@@ -62,48 +53,7 @@
       ]
     },
     {
-      "name": "Labels",
-      "type": ""
-    },
-    {
-      "name": "Linked pull requests",
-      "type": ""
-    },
-    {
-      "name": "Milestone",
-      "type": ""
-    },
-    {
-      "name": "Repository",
-      "type": ""
-    },
-    {
-      "name": "Reviewers",
-      "type": ""
-    },
-    {
-      "name": "Parent issue",
-      "type": ""
-    },
-    {
-      "name": "Sub-issues progress",
-      "type": ""
-    },
-    {
-      "name": "Created",
-      "type": ""
-    },
-    {
-      "name": "Updated",
-      "type": ""
-    },
-    {
-      "name": "Closed",
-      "type": ""
-    },
-    {
       "name": "Priority",
-      "type": "SingleSelect",
       "options": [
         {
           "name": "High",
@@ -124,7 +74,6 @@
     },
     {
       "name": "Project",
-      "type": "SingleSelect",
       "options": [
         {
           "name": "<project 1>",

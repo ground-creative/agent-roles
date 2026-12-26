@@ -671,25 +671,23 @@ def export_board(url: str) -> dict:
         "fields": [],
         "views": [],
     }
+    # A new board already has the built-in fields (Title, Assignees, Labels, ...).
+    # Only the single-select fields added for this workflow are recorded, because
+    # those are what a new board lacks.
     for field in board.get("fields", {}).get("nodes", []):
-        if not isinstance(field, dict):
+        if not isinstance(field, dict) or not isinstance(field.get("options"), list):
             continue
-        entry: dict[str, object] = {"name": field.get("name"), "type": field.get("__typename", "").removeprefix("ProjectV2").removesuffix("Field")}
-        if isinstance(field.get("options"), list):
-            # The "Project" options name the team's clients, so a shared template
-            # keeps a slot for each and leaves the real names on the board.
-            generic = field.get("name") == "Project"
-            options = []
-            for index, option in enumerate(field["options"]):
-                if not isinstance(option, dict):
-                    continue
-                kept = {key: option[key] for key in ("name", "color", "description") if option.get(key)}
-                if generic and kept.get("name") not in ("New Project", "Miscellaneous"):
-                    kept = {key: value for key, value in kept.items() if key != "description"}
-                    kept["name"] = PROJECT_OPTION_PLACEHOLDER.format(index + 1)
-                options.append(kept)
-            entry["options"] = options
-        template["fields"].append(entry)
+        options = []
+        for index, option in enumerate(field["options"]):
+            if not isinstance(option, dict):
+                continue
+            kept = {key: option[key] for key in ("name", "color", "description") if option.get(key)}
+            if field.get("name") == "Project" and kept.get("name") not in ("New Project", "Miscellaneous"):
+                # The other "Project" options name the team's clients. The template
+                # keeps a numbered slot for each, and the real names stay on the board.
+                kept = {"name": PROJECT_OPTION_PLACEHOLDER.format(index + 1), "color": kept["color"]}
+            options.append(kept)
+        template["fields"].append({"name": field.get("name"), "options": options})
     for view in board.get("views", {}).get("nodes", []):
         if isinstance(view, dict):
             template["views"].append({"name": view.get("name"), "layout": view.get("layout")})
