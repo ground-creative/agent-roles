@@ -517,19 +517,39 @@ class InstallerTest(unittest.TestCase):
         self.assertTrue((self.home / ".claude/agents/developer.md").exists())
 
     def test_uninstall_pre_mcp_role_ignores_new_mcp_declaration(self) -> None:
-        legacy = role_package(pathlib.Path(self.temporary.name) / "packages/legacy", "legacy", "dev-rules")
+        legacy = role_package(
+            pathlib.Path(self.temporary.name) / "packages/legacy", "legacy", "dev-rules"
+        )
         role = installer.load_role_package(str(legacy))
         paths = installer.role_paths(role, self.home)
         paths["package"].mkdir(parents=True)
         shutil.copytree(legacy, paths["package"], dirs_exist_ok=True)
         installer.install_private_skill(role, str(self.source), "main", self.home, True)
         installer.install_agents(role, "copilot", self.home, False)
-        current = role_package(pathlib.Path(self.temporary.name) / "packages/legacy-current", "legacy")
+        current = role_package(
+            pathlib.Path(self.temporary.name) / "packages/legacy-current", "legacy"
+        )
         config = json.loads((current / "role.json").read_text())
-        config["mcp"] = {"source": str(self.source), "path": ".", "ref": "main", "server": "agent-board-legacy", "role": "legacy"}
+        config["mcp"] = {
+            "source": str(self.source),
+            "path": ".",
+            "ref": "main",
+            "server": "agent-board-legacy",
+            "role": "legacy",
+        }
         (current / "role.json").write_text(json.dumps(config))
         self.assertEqual(
-            installer.main(["--role", "legacy", "--harness", "copilot", "--uninstall", "--home", str(self.home)]),
+            installer.main(
+                [
+                    "--role",
+                    "legacy",
+                    "--harness",
+                    "copilot",
+                    "--uninstall",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
             0,
         )
         self.assertFalse((self.home / ".copilot/agents/Legacy.agent.md").exists())
@@ -576,26 +596,42 @@ class InstallerTest(unittest.TestCase):
     def test_legacy_mcp_uninstall_removes_developer_only(self) -> None:
         legacy_config = self.home / ".config/Code/User/mcp.json"
         legacy_config.parent.mkdir(parents=True)
-        legacy_config.write_text(json.dumps({
-            "servers": {
-                "github": {"type": "stdio", "command": "github-mcp"},
-                "agent-board-developer": {
-                    "type": "stdio", "command": "node",
-                    "args": ["/old/agent-board/build/index.js"],
-                    "env": {"AGENT_BOARD_ROLE": "developer", "GITHUB_TOKEN": "synthetic-token"},
-                },
-                "agent-board-devops": {
-                    "type": "stdio", "command": "node",
-                    "args": ["/old/agent-board/build/index.js"],
-                    "env": {"AGENT_BOARD_ROLE": "devops", "GITHUB_TOKEN": "synthetic-token"},
-                },
-            }
-        }))
-        self.assertTrue(installer.remove_legacy_mcp_registration(self.home, "developer", False))
+        legacy_config.write_text(
+            json.dumps(
+                {
+                    "servers": {
+                        "github": {"type": "stdio", "command": "github-mcp"},
+                        "agent-board-developer": {
+                            "type": "stdio",
+                            "command": "node",
+                            "args": ["/old/agent-board/build/index.js"],
+                            "env": {
+                                "AGENT_BOARD_ROLE": "developer",
+                                "GITHUB_TOKEN": "synthetic-token",
+                            },
+                        },
+                        "agent-board-devops": {
+                            "type": "stdio",
+                            "command": "node",
+                            "args": ["/old/agent-board/build/index.js"],
+                            "env": {
+                                "AGENT_BOARD_ROLE": "devops",
+                                "GITHUB_TOKEN": "synthetic-token",
+                            },
+                        },
+                    }
+                }
+            )
+        )
+        self.assertTrue(
+            installer.remove_legacy_mcp_registration(self.home, "developer", False)
+        )
         remaining = json.loads(legacy_config.read_text())["servers"]
         self.assertEqual(list(remaining), ["github", "agent-board-devops"])
         self.assertNotIn("agent-board-developer", remaining)
-        self.assertFalse(installer.remove_legacy_mcp_registration(self.home, "developer", False))
+        self.assertFalse(
+            installer.remove_legacy_mcp_registration(self.home, "developer", False)
+        )
 
     def test_discovery_path_leak_is_refused(self) -> None:
         link = self.home / ".claude/skills/devops-rules"
@@ -705,6 +741,7 @@ class InstallerTest(unittest.TestCase):
             archive = pathlib.Path(temp) / "source.zip"
             output = pathlib.Path(temp) / "out"
             with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("repo-main/", "")
                 zf.writestr("repo-main/skills/devops-rules/", "")
                 zf.writestr("repo-main/skills/dev-rules/SKILL.md", "developer")
                 zf.writestr("repo-main/skills/devops-rules/SKILL.md", "devops")
@@ -717,6 +754,7 @@ class InstallerTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temp:
             archive = pathlib.Path(temp) / "source.zip"
             with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("repo-main/", "")
                 zf.writestr("repo-main/package.json", "{}")
                 zf.writestr("repo-main/scripts/install.mjs", "// installer")
                 zf.writestr("repo-main/node_modules/pkg/index.js", "ignored")
@@ -777,7 +815,9 @@ class InstallerTest(unittest.TestCase):
             "files": installer.tree_files(paths["mcp"]),
         }
         installer.secure_file(paths["mcp_manifest"], json.dumps(manifest))
-        with mock.patch.object(installer.getpass, "getpass", return_value="synthetic-token"):
+        with mock.patch.object(
+            installer.getpass, "getpass", return_value="synthetic-token"
+        ):
             installer.ensure_mcp_credentials(role, self.home)
         with mock.patch.object(
             installer, "process_executable", return_value="node"
@@ -839,7 +879,9 @@ class InstallerTest(unittest.TestCase):
             "files": installer.tree_files(paths["mcp"]),
         }
         installer.secure_file(paths["mcp_manifest"], json.dumps(manifest))
-        with mock.patch.object(installer.getpass, "getpass", return_value="synthetic-token"):
+        with mock.patch.object(
+            installer.getpass, "getpass", return_value="synthetic-token"
+        ):
             installer.ensure_mcp_credentials(role, self.home)
         report = installer.check_component_updates(role, self.home)
         self.assertIn(
@@ -863,7 +905,8 @@ class InstallerTest(unittest.TestCase):
             saved / "role.json", installer.package_payload(role)["role.json"]
         )
         installer.secure_file(
-            saved / "installation.json", json.dumps({"version": "1.0.0", "digest": installer.package_digest(role)})
+            saved / "installation.json",
+            json.dumps({"version": "1.0.0", "digest": installer.package_digest(role)}),
         )
         remote = dict(role)
         remote["version"] = "1.1.0"
@@ -931,28 +974,56 @@ class InstallerTest(unittest.TestCase):
 
     def test_bootstrap_executes_downloaded_installer(self) -> None:
         calls: list[list[str]] = []
+
         def fake_download(url: str, target: pathlib.Path) -> None:
-            self.assertEqual(url, "https://raw.githubusercontent.com/ground-creative/agent-roles/main/install.py")
+            self.assertEqual(
+                url,
+                "https://raw.githubusercontent.com/ground-creative/agent-roles/main/install.py",
+            )
             target.write_text("def role_command():\ndef main():\n")
+
         def run(command: list[str], check: bool) -> object:
             calls.append(command)
             return subprocess.CompletedProcess(command, 0)
-        with mock.patch.object(installer, "download", side_effect=fake_download), mock.patch.object(installer.subprocess, "run", side_effect=run):
-            result = installer.main([
-                "bootstrap", "--repo", "https://github.com/ground-creative/agent-roles",
-                "--role", "developer", "--harness", "copilot",
-            ])
+
+        with mock.patch.object(
+            installer, "download", side_effect=fake_download
+        ), mock.patch.object(installer.subprocess, "run", side_effect=run):
+            result = installer.main(
+                [
+                    "bootstrap",
+                    "--repo",
+                    "https://github.com/ground-creative/agent-roles",
+                    "--role",
+                    "developer",
+                    "--harness",
+                    "copilot",
+                ]
+            )
         self.assertEqual(result, 0)
         self.assertEqual(calls[0][1].endswith("install.py"), True)
         self.assertNotEqual(calls[0][1], str(pathlib.Path(installer.__file__)))
         self.assertEqual(calls[0][2:6], ["--role", "developer", "--harness", "copilot"])
-        self.assertIn("https://raw.githubusercontent.com/ground-creative/agent-roles/main/roles", calls[0])
-        for invalid in ("http://github.com/ground-creative/agent-roles", "https://example.com/ground-creative/agent-roles", "https://github.com/ground-creative/agent-roles?x=1"):
+        self.assertIn(
+            "https://raw.githubusercontent.com/ground-creative/agent-roles/main/roles",
+            calls[0],
+        )
+        for invalid in (
+            "http://github.com/ground-creative/agent-roles",
+            "https://example.com/ground-creative/agent-roles",
+            "https://github.com/ground-creative/agent-roles?x=1",
+        ):
             with self.assertRaises(SystemExit):
-                installer.bootstrap_command(["--repo", invalid, "--role", "developer", "--harness", "copilot"])
+                installer.bootstrap_command(
+                    ["--repo", invalid, "--role", "developer", "--harness", "copilot"]
+                )
 
     def test_update_check_covers_installer_without_calling_it_current(self) -> None:
-        package = role_package(pathlib.Path(self.temporary.name) / "packages/installer-check", "installer-check", "dev-rules")
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/installer-check",
+            "installer-check",
+            "dev-rules",
+        )
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
         paths["package"].mkdir(parents=True)
@@ -962,46 +1033,83 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("source was not recorded", result)
         download.assert_not_called()
         source = "https://raw.githubusercontent.com/example/roles"
+
         def current(url: str, target: pathlib.Path) -> None:
             target.write_text(paths["bin"].read_text())
+
         with mock.patch.object(installer, "download", side_effect=current):
-            result = installer.check_installer_update(paths, {"installer_source": source, "installer_ref": "main"})
+            result = installer.check_installer_update(
+                paths, {"installer_source": source, "installer_ref": "main"}
+            )
         self.assertEqual(result, f"installer: current: {installer.VERSION}")
 
-    def test_update_role_restores_saved_package_when_installer_update_fails(self) -> None:
-        package = role_package(pathlib.Path(self.temporary.name) / "packages/update-test", "update-test")
+    def test_update_role_restores_saved_package_when_installer_update_fails(
+        self,
+    ) -> None:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/update-test", "update-test"
+        )
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
         shutil.copytree(package, paths["package"])
-        installer.secure_file(paths["package"] / "installation.json", json.dumps({"version": "1.0.0", "digest": installer.package_digest(role)}))
+        installer.secure_file(
+            paths["package"] / "installation.json",
+            json.dumps({"version": "1.0.0", "digest": installer.package_digest(role)}),
+        )
         installer.install_agents(role, "copilot", self.home, False)
         installer.secure_file(
             installer.agent_manifest_path(role, "copilot", self.home),
-            json.dumps({
-                "format": 1,
-                "installer_version": installer.VERSION,
-                "role": role["id"],
-                "harness": "copilot",
-                "files": {
-                    str(path): installer.file_digest(path)
-                    for path in installer.expected_agents(role, "copilot", self.home)
-                },
-            }),
+            json.dumps(
+                {
+                    "format": 1,
+                    "installer_version": installer.VERSION,
+                    "role": role["id"],
+                    "harness": "copilot",
+                    "files": {
+                        str(path): installer.file_digest(path)
+                        for path in installer.expected_agents(
+                            role, "copilot", self.home
+                        )
+                    },
+                }
+            ),
         )
         installer.secure_file(paths["bin"], f'VERSION = "{installer.VERSION}"\n')
         original = (paths["package"] / "prompt.md").read_text()
         candidate = dict(role)
         candidate["prompt"] = original + "\nUpdated instruction.\n"
         candidate["version"] = "1.1.0"
-        installer.secure_file(paths["package"] / "role.json", installer.package_payload(role)["role.json"])
-        installer.secure_file(paths["package"] / "source.json", json.dumps({"catalog": "https://example.test/saved/roles", "installer_source": "https://example.test/saved", "installer_ref": "stable"}))
-        with mock.patch.object(installer, "resolve_role", return_value=candidate) as resolved, mock.patch.object(installer, "update_installer", side_effect=installer.InstallError("simulated installer failure")):
+        installer.secure_file(
+            paths["package"] / "role.json", installer.package_payload(role)["role.json"]
+        )
+        installer.secure_file(
+            paths["package"] / "source.json",
+            json.dumps(
+                {
+                    "catalog": "https://example.test/saved/roles",
+                    "installer_source": "https://example.test/saved",
+                    "installer_ref": "stable",
+                }
+            ),
+        )
+        with mock.patch.object(
+            installer, "resolve_role", return_value=candidate
+        ) as resolved, mock.patch.object(
+            installer,
+            "update_installer",
+            side_effect=installer.InstallError("simulated installer failure"),
+        ):
             with self.assertRaises(installer.InstallError):
-                installer.update_role(role, "copilot", installer.DEFAULT_CATALOG, self.home)
+                installer.update_role(
+                    role, "copilot", installer.DEFAULT_CATALOG, self.home
+                )
         self.assertEqual(resolved.call_args.args[2], "https://example.test/saved/roles")
         self.assertEqual((paths["package"] / "prompt.md").read_text(), original)
         self.assertTrue(paths["bin"].exists())
-        self.assertIn("You are the test update-test role.", (self.home / ".copilot/agents/Update-Test.agent.md").read_text())
+        self.assertIn(
+            "You are the test update-test role.",
+            (self.home / ".copilot/agents/Update-Test.agent.md").read_text(),
+        )
 
     def test_documentation_starts_with_agent_led_repository_installation(self) -> None:
         root_text = (ROOT / "README.md").read_text()
@@ -1047,13 +1155,18 @@ class InstallerTest(unittest.TestCase):
         )
         config = json.loads((package / "role.json").read_text())
         config["mcp"] = {
-            "source": str(self.source), "path": ".", "ref": "main",
-            "server": "agent-board-developer", "role": "developer",
+            "source": str(self.source),
+            "path": ".",
+            "ref": "main",
+            "server": "agent-board-developer",
+            "role": "developer",
         }
         (package / "role.json").write_text(json.dumps(config))
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
-        with mock.patch.object(installer.getpass, "getpass", return_value="synthetic-token"):
+        with mock.patch.object(
+            installer.getpass, "getpass", return_value="synthetic-token"
+        ):
             installer.ensure_mcp_credentials(role, self.home)
         self.assertEqual(paths["mcp_credential"].stat().st_mode & 0o777, 0o600)
         self.assertEqual(paths["mcp_launcher"].stat().st_mode & 0o777, 0o700)

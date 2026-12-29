@@ -196,7 +196,11 @@ def resolve_role(
     if not role_id or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", role_id):
         raise InstallError("choose a role ID or --package URL/path")
     local = pathlib.Path(__file__).resolve().parent / "roles"
-    if catalog == DEFAULT_CATALOG and role_id and (local / role_id / "role.json").is_file():
+    if (
+        catalog == DEFAULT_CATALOG
+        and role_id
+        and (local / role_id / "role.json").is_file()
+    ):
         return load_role_package(str(local / role_id))
     if catalog == DEFAULT_CATALOG and (local / "index.json").is_file():
         registry = read_json(local / "index.json")
@@ -238,7 +242,11 @@ def private_root(home: pathlib.Path | None = None) -> pathlib.Path:
     if configured and not explicit_home:
         return pathlib.Path(configured).expanduser().resolve()
     data = os.environ.get("XDG_DATA_HOME")
-    base = pathlib.Path(data).expanduser() if data and not explicit_home else home / ".local" / "share"
+    base = (
+        pathlib.Path(data).expanduser()
+        if data and not explicit_home
+        else home / ".local" / "share"
+    )
     return base.resolve() / "agent-ops"
 
 
@@ -408,7 +416,7 @@ def read_json(path: pathlib.Path) -> dict:
 
 def mcp_launcher_text(role: dict, home: pathlib.Path) -> str:
     credential = shlex.quote(str(role_paths(role, home)["mcp_credential"]))
-    return f'''#!/bin/sh
+    return f"""#!/bin/sh
 # Read the local credential without printing or logging it.
 set -eu
 if IFS= read -r GITHUB_TOKEN < {credential} || [ -n "${{GITHUB_TOKEN:-}}" ]; then
@@ -422,7 +430,7 @@ if IFS= read -r GITHUB_TOKEN < {credential} || [ -n "${{GITHUB_TOKEN:-}}" ]; the
 fi
 printf '%s\\n' 'Missing or empty GitHub credential; run the Developer installer again' >&2
 exit 1
-'''
+"""
 
 
 def assert_private_path(path: pathlib.Path, mode: int) -> None:
@@ -436,7 +444,9 @@ def assert_private_path(path: pathlib.Path, mode: int) -> None:
         raise InstallError(f"private file is owned by another user: {path}")
     actual = stat.S_IMODE(details.st_mode)
     if actual != mode:
-        raise InstallError(f"private file permissions must be {mode:04o}, not {actual:04o}: {path}")
+        raise InstallError(
+            f"private file permissions must be {mode:04o}, not {actual:04o}: {path}"
+        )
 
 
 def write_private_credential(paths: dict[str, pathlib.Path], value: str) -> None:
@@ -447,7 +457,9 @@ def write_private_credential(paths: dict[str, pathlib.Path], value: str) -> None
         assert_private_path(path, 0o600)
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     if path.parent.stat().st_mode & 0o077:
-        raise InstallError(f"private credential directory must be accessible only to its owner: {path.parent}")
+        raise InstallError(
+            f"private credential directory must be accessible only to its owner: {path.parent}"
+        )
     secure_file(path, value + "\n")
     assert_private_path(path, 0o600)
 
@@ -468,10 +480,14 @@ def ensure_mcp_credentials(role: dict, home: pathlib.Path) -> None:
     if launcher.exists() or launcher.is_symlink():
         assert_private_path(launcher, 0o700)
         if launcher.read_text(encoding="utf-8") != mcp_launcher_text(role, home):
-            raise InstallError(f"modified private MCP launcher will not be replaced: {launcher}")
+            raise InstallError(
+                f"modified private MCP launcher will not be replaced: {launcher}"
+            )
     else:
         launcher.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
-        with tempfile.NamedTemporaryFile("w", encoding="utf-8", dir=launcher.parent, delete=False) as handle:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=launcher.parent, delete=False
+        ) as handle:
             temporary = pathlib.Path(handle.name)
             handle.write(mcp_launcher_text(role, home))
         try:
@@ -481,17 +497,25 @@ def ensure_mcp_credentials(role: dict, home: pathlib.Path) -> None:
             temporary.unlink(missing_ok=True)
             raise
     assert_private_path(launcher, 0o700)
-    print(f"GitHub credential is configured privately for {role['id']}; its value was not displayed.")
+    print(
+        f"GitHub credential is configured privately for {role['id']}; its value was not displayed."
+    )
 
 
 def check_mcp_credentials(role: dict, home: pathlib.Path) -> None:
     paths = role_paths(role, home)
     assert_private_path(paths["mcp_credential"], 0o600)
     assert_private_path(paths["mcp_launcher"], 0o700)
-    if paths["mcp_launcher"].read_text(encoding="utf-8") != mcp_launcher_text(role, home):
+    if paths["mcp_launcher"].read_text(encoding="utf-8") != mcp_launcher_text(
+        role, home
+    ):
         raise InstallError("private MCP launcher differs from its expected content")
     credential = paths["mcp_credential"].read_text(encoding="utf-8")
-    if not credential.rstrip("\n") or credential.count("\n") != 1 or not credential.endswith("\n"):
+    if (
+        not credential.rstrip("\n")
+        or credential.count("\n") != 1
+        or not credential.endswith("\n")
+    ):
         raise InstallError("stored GitHub credential is empty or malformed")
 
 
@@ -586,6 +610,8 @@ def extract_selected_skill(
     count = 0
     with zipfile.ZipFile(archive) as source:
         for member in source.infolist():
+            if member.filename.endswith("/") and member.filename.count("/") == 1:
+                continue
             parts = pathlib.PurePosixPath(member.filename).parts
             if (
                 member.filename.startswith(("/", "\\"))
@@ -706,7 +732,9 @@ def remote_skill_head(role: dict, manifest: dict) -> str | None:
     )
 
 
-def check_skill_update(role: dict, home: pathlib.Path, candidate: dict | None = None) -> str:
+def check_skill_update(
+    role: dict, home: pathlib.Path, candidate: dict | None = None
+) -> str:
     """Report whether the installed skill is current. Changes nothing."""
     manifest = read_json(role_paths(role, home)["manifest"])
     check_private_skill(role, home)
@@ -832,6 +860,8 @@ def extract_mcp_snapshot(archive: pathlib.Path, target: pathlib.Path) -> None:
         total = 0
         count = 0
         for member in source.infolist():
+            if member.filename.endswith("/") and member.filename.count("/") == 1:
+                continue
             parts = pathlib.PurePosixPath(member.filename).parts
             if (
                 len(parts) < 2
@@ -905,7 +935,11 @@ def check_component_updates(role: dict, home: pathlib.Path) -> str:
     """Read-only, per-component report. Unknown never means current."""
     paths = role_paths(role, home)
     package_manifest = paths["package"] / "installation.json"
-    package_version = read_json(package_manifest).get("version") if package_manifest.is_file() else role.get("version")
+    package_version = (
+        read_json(package_manifest).get("version")
+        if package_manifest.is_file()
+        else role.get("version")
+    )
     installed_version = package_version or "unversioned"
     if package_manifest.is_file():
         try:
@@ -918,13 +952,19 @@ def check_component_updates(role: dict, home: pathlib.Path) -> str:
                 lines.append("mcp: unknown: saved role package integrity failed")
             lines.append("installer: unknown: saved role package integrity failed")
             return "\n".join(lines)
-    provenance = read_json(paths["package"] / "source.json") if (paths["package"] / "source.json").is_file() else {}
+    provenance = (
+        read_json(paths["package"] / "source.json")
+        if (paths["package"] / "source.json").is_file()
+        else {}
+    )
     catalog = provenance.get("catalog", DEFAULT_CATALOG)
     try:
         fresh = resolve_role(role["id"], None, catalog)
         remote_version = fresh.get("version")
         if not remote_version or installed_version == "unversioned":
-            role_status = f"unknown: installed {installed_version}; remote package is unversioned"
+            role_status = (
+                f"unknown: installed {installed_version}; remote package is unversioned"
+            )
         elif package_digest(fresh) != package_digest(role):
             role_status = f"update available: installed {installed_version}; source {remote_version} (content differs)"
         else:
@@ -934,26 +974,39 @@ def check_component_updates(role: dict, home: pathlib.Path) -> str:
     lines = ["role: " + role_status]
     if role.get("skill"):
         try:
-            lines.append("skill: " + check_skill_update(role, home, fresh if 'fresh' in locals() else None))
+            lines.append(
+                "skill: "
+                + check_skill_update(role, home, fresh if "fresh" in locals() else None)
+            )
         except (InstallError, OSError) as exc:
             lines.append(f"skill: error: {exc}")
     if role.get("mcp"):
         try:
             manifest = check_mcp(role, home)
             installed = manifest.get("commit")
-            if not isinstance(installed, str) or not re.fullmatch(r"[0-9a-f]{40}", installed):
+            if not isinstance(installed, str) or not re.fullmatch(
+                r"[0-9a-f]{40}", installed
+            ):
                 status = "unknown: the installed MCP server did not come from a pinned commit"
             else:
                 try:
-                    declaration = (fresh if 'fresh' in locals() and fresh.get("mcp") else manifest)
-                    if declaration.get("path", ".") != manifest.get("path", ".") or declaration.get("role", role["id"]) != manifest.get("mcp_role", role["id"]):
+                    declaration = (
+                        fresh if "fresh" in locals() and fresh.get("mcp") else manifest
+                    )
+                    if declaration.get("path", ".") != manifest.get(
+                        "path", "."
+                    ) or declaration.get("role", role["id"]) != manifest.get(
+                        "mcp_role", role["id"]
+                    ):
                         status = "update available: the candidate changes the managed MCP identity"
                     else:
-                        _, head = resolve_remote_ref(declaration["source"], declaration["ref"])
+                        _, head = resolve_remote_ref(
+                            declaration["source"], declaration["ref"]
+                        )
                         status = (
                             f"current: {manifest['version']} at {installed[:12]}"
-                            if head == installed else
-                            f"update available: {manifest['version']} at {installed[:12]}; source at {head[:12]}"
+                            if head == installed
+                            else f"update available: {manifest['version']} at {installed[:12]}; source at {head[:12]}"
                         )
                 except InstallError:
                     status = "unknown: the MCP source could not be reached"
@@ -968,9 +1021,15 @@ def package_payload(role: dict) -> dict[str, str]:
     """Canonical files that define the role, excluding installation metadata."""
     return {
         "role.json": json.dumps(
-            {key: value for key, value in role.items() if key not in ("prompt", "plan")},
-            indent=2, sort_keys=True,
-        ) + "\n",
+            {
+                key: value
+                for key, value in role.items()
+                if key not in ("prompt", "plan")
+            },
+            indent=2,
+            sort_keys=True,
+        )
+        + "\n",
         "prompt.md": role["prompt"],
         **({"plan.md": role["plan"]} if role.get("plan") else {}),
     }
@@ -1036,7 +1095,9 @@ def check_installer_update(paths: dict[str, pathlib.Path], provenance: dict) -> 
             return f"installer: unknown: {installed}; source version could not be read"
         if content == candidate:
             return f"installer: current: {installed}"
-        return f"installer: update available: installed {installed}; source {version[1]}"
+        return (
+            f"installer: update available: installed {installed}; source {version[1]}"
+        )
     except (InstallError, OSError):
         return f"installer: unknown: {installed}; source could not be reached"
 
@@ -1186,13 +1247,28 @@ def install_mcp(
         if not (staging / "build" / "index.js").is_file():
             raise InstallError("MCP build did not produce build/index.js")
         files = runtime_files(staging)
-        manifest = {"format": 1, "role": role["id"], "mcp_role": role["mcp"]["role"], "path": role["mcp"].get("path", "."), **provenance, "files": files}
+        manifest = {
+            "format": 1,
+            "role": role["id"],
+            "mcp_role": role["mcp"]["role"],
+            "path": role["mcp"].get("path", "."),
+            **provenance,
+            "files": files,
+        }
         manifest["entry"] = str(paths["mcp"] / "build" / "index.js")
         previous = paths["mcp"].with_name(paths["mcp"].name + ".previous")
         if previous.exists():
             raise InstallError("MCP rollback destination is occupied")
-        credential_backup = paths["mcp_credential"].read_bytes() if paths["mcp_credential"].is_file() else None
-        launcher_backup = paths["mcp_launcher"].read_bytes() if paths["mcp_launcher"].is_file() else None
+        credential_backup = (
+            paths["mcp_credential"].read_bytes()
+            if paths["mcp_credential"].is_file()
+            else None
+        )
+        launcher_backup = (
+            paths["mcp_launcher"].read_bytes()
+            if paths["mcp_launcher"].is_file()
+            else None
+        )
         manifest_backup = (
             paths["mcp_manifest"].read_bytes()
             if paths["mcp_manifest"].is_file()
@@ -1224,11 +1300,13 @@ def install_mcp(
                 shutil.rmtree(paths["mcp"])
             if previous.exists():
                 previous.replace(paths["mcp"])
-            restore_files({
-                paths["mcp_manifest"]: manifest_backup,
-                paths["mcp_credential"]: credential_backup,
-                paths["mcp_launcher"]: launcher_backup,
-            })
+            restore_files(
+                {
+                    paths["mcp_manifest"]: manifest_backup,
+                    paths["mcp_credential"]: credential_backup,
+                    paths["mcp_launcher"]: launcher_backup,
+                }
+            )
             raise
         if previous.exists():
             shutil.rmtree(previous)
@@ -1240,12 +1318,18 @@ def target_installer_source() -> pathlib.Path:
 
 def validated_installer(path: pathlib.Path) -> str:
     content = path.read_text(encoding="utf-8")
-    if "def role_command(" not in content or "def main(" not in content or not INSTALLER_VERSION_LINE.search(content):
+    if (
+        "def role_command(" not in content
+        or "def main(" not in content
+        or not INSTALLER_VERSION_LINE.search(content)
+    ):
         raise InstallError("downloaded source is not a valid role installer")
     try:
         compile(content, str(path), "exec")
     except SyntaxError as exc:
-        raise InstallError(f"downloaded installer is not valid Python: {exc.msg}") from exc
+        raise InstallError(
+            f"downloaded installer is not valid Python: {exc.msg}"
+        ) from exc
     return content
 
 
@@ -1310,7 +1394,9 @@ def install_private_skill(
     return paths["skill"]
 
 
-def uninstall_private_skill(role: dict, home: pathlib.Path | None = None, force: bool = False) -> None:
+def uninstall_private_skill(
+    role: dict, home: pathlib.Path | None = None, force: bool = False
+) -> None:
     paths = role_paths(role, home)
     if not paths["manifest"].exists() and not paths["skill"].exists():
         return
@@ -1320,21 +1406,29 @@ def uninstall_private_skill(role: dict, home: pathlib.Path | None = None, force:
     paths["manifest"].unlink()
 
 
-def remove_legacy_mcp_registration(home: pathlib.Path, role_id: str, force: bool) -> bool:
+def remove_legacy_mcp_registration(
+    home: pathlib.Path, role_id: str, force: bool
+) -> bool:
     """Remove this role's old editor-managed entry, never its DevOps sibling.
 
     The pre-native installer wrote `servers` in the VS Code user profile. That
     file is independent of native Copilot's `mcpServers` configuration.
     """
     configured = os.environ.get("XDG_CONFIG_HOME")
-    config_root = pathlib.Path(configured).expanduser() if configured and not home_argument(home) else home / ".config"
+    config_root = (
+        pathlib.Path(configured).expanduser()
+        if configured and not home_argument(home)
+        else home / ".config"
+    )
     path = config_root / "Code" / "User" / "mcp.json"
     if not path.is_file():
         return False
     config = read_json(path)
     servers = config.get("servers", {})
     if not isinstance(servers, dict):
-        raise InstallError(f"legacy MCP configuration has an invalid servers object: {path}")
+        raise InstallError(
+            f"legacy MCP configuration has an invalid servers object: {path}"
+        )
     name = f"agent-board-{role_id}"
     entry = servers.get(name)
     if entry is None:
@@ -1351,7 +1445,9 @@ def remove_legacy_mcp_registration(home: pathlib.Path, role_id: str, force: bool
         and re.search(r"(?:^|[/\\])build[/\\]index\.js$", entry["args"][0])
     )
     if not recognized and not force:
-        raise InstallError(f"unrecognized legacy {name} entry retained; use --force-uninstall to remove it")
+        raise InstallError(
+            f"unrecognized legacy {name} entry retained; use --force-uninstall to remove it"
+        )
     del servers[name]
     secure_file(path, json.dumps(config, indent=2) + "\n")
     return True
@@ -1534,11 +1630,17 @@ def check_agents(role: dict, harness: str, home: pathlib.Path) -> None:
             )
 
 
-def uninstall_agents(role: dict, harness: str, home: pathlib.Path, force: bool = False) -> None:
+def uninstall_agents(
+    role: dict, harness: str, home: pathlib.Path, force: bool = False
+) -> None:
     owned = managed_agents(role, harness, home)
     for path, digest in owned.items():
-        if not force and (path.is_symlink() or not path.is_file() or file_digest(path) != digest):
-            raise InstallError(f"modified or missing managed agent retained: {path} (use --force-uninstall to remove it)")
+        if not force and (
+            path.is_symlink() or not path.is_file() or file_digest(path) != digest
+        ):
+            raise InstallError(
+                f"modified or missing managed agent retained: {path} (use --force-uninstall to remove it)"
+            )
     for path in owned:
         path.unlink()
     agent_manifest_path(role, harness, home).unlink(missing_ok=True)
@@ -1801,7 +1903,9 @@ def update_installer(role: dict, home: pathlib.Path, provenance: dict) -> None:
     source = provenance.get("installer_source")
     ref = provenance.get("installer_ref", "main")
     if not source:
-        raise InstallError("the installed role's installer source was not recorded; use the repository installer once")
+        raise InstallError(
+            "the installed role's installer source was not recorded; use the repository installer once"
+        )
     paths = role_paths(role, home)
     with tempfile.TemporaryDirectory(prefix="agent-installer-update-") as temporary:
         target = pathlib.Path(temporary) / "install.py"
@@ -1827,17 +1931,29 @@ def update_role(role: dict, harness: str, catalog: str, home: pathlib.Path) -> N
     candidate = resolve_role(role["id"], None, catalog)
     if candidate["id"] != role["id"]:
         raise InstallError("update source returned a different role")
-    if (candidate.get("skill") or {}).get("path") != (role.get("skill") or {}).get("path"):
-        raise InstallError("update changes the managed skill path; install it explicitly instead")
+    if (candidate.get("skill") or {}).get("path") != (role.get("skill") or {}).get(
+        "path"
+    ):
+        raise InstallError(
+            "update changes the managed skill path; install it explicitly instead"
+        )
     if (candidate.get("mcp") or {}).get("role") != (role.get("mcp") or {}).get("role"):
-        raise InstallError("update changes the MCP role identity; install it explicitly instead")
+        raise InstallError(
+            "update changes the MCP role identity; install it explicitly instead"
+        )
     if (candidate.get("mcp") or {}).get("path") != (role.get("mcp") or {}).get("path"):
-        raise InstallError("update changes the MCP package path; install it explicitly instead")
+        raise InstallError(
+            "update changes the MCP package path; install it explicitly instead"
+        )
     paths = role_paths(role, home)
-    installed_harnesses = [name for name in role["harnesses"] if managed_agents(role, name, home)]
+    installed_harnesses = [
+        name for name in role["harnesses"] if managed_agents(role, name, home)
+    ]
     for name in installed_harnesses:
         if name not in candidate["harnesses"]:
-            raise InstallError(f"update would leave unsupported {name} agent files; remove that harness first")
+            raise InstallError(
+                f"update would leave unsupported {name} agent files; remove that harness first"
+            )
         check_agents(role, name, home)
         if role.get("mcp"):
             mcp_adapter(role, name, home, "check")
@@ -1845,15 +1961,26 @@ def update_role(role: dict, harness: str, catalog: str, home: pathlib.Path) -> N
     if role.get("skill"):
         components.extend([paths["skill"], paths["manifest"]])
     if role.get("mcp"):
-        components.extend([paths["mcp"], paths["mcp_manifest"], paths["mcp_launcher"], paths["mcp_credential"]])
+        components.extend(
+            [
+                paths["mcp"],
+                paths["mcp_manifest"],
+                paths["mcp_launcher"],
+                paths["mcp_credential"],
+            ]
+        )
     for other in candidate["harnesses"]:
         if managed_agents(role, other, home):
             components.extend(expected_agents(role, other, home).keys())
             components.append(agent_manifest_path(role, other, home))
     provenance = catalog_provenance(catalog)
-    with tempfile.TemporaryDirectory(prefix=".role-update-", dir=private_root(home)) as temporary:
+    with tempfile.TemporaryDirectory(
+        prefix=".role-update-", dir=private_root(home)
+    ) as temporary:
         root = pathlib.Path(temporary)
-        backups = {path: root / "backups" / str(index) for index, path in enumerate(components)}
+        backups = {
+            path: root / "backups" / str(index) for index, path in enumerate(components)
+        }
         for path, backup in backups.items():
             snapshot_component(path, backup)
         try:
@@ -1861,7 +1988,9 @@ def update_role(role: dict, harness: str, catalog: str, home: pathlib.Path) -> N
                 install_private_skill(candidate, None, None, home, False)
             if role.get("mcp"):
                 manifest = read_json(paths["mcp_manifest"])
-                _, candidate_commit = resolve_remote_ref(candidate["mcp"]["source"], candidate["mcp"]["ref"])
+                _, candidate_commit = resolve_remote_ref(
+                    candidate["mcp"]["source"], candidate["mcp"]["ref"]
+                )
                 if manifest.get("commit") != candidate_commit:
                     install_mcp(candidate, harness, None, None, home, True)
             payload = package_payload(candidate)
@@ -1873,9 +2002,20 @@ def update_role(role: dict, harness: str, catalog: str, home: pathlib.Path) -> N
                     file.unlink(missing_ok=True)
             secure_file(
                 paths["package"] / "installation.json",
-                json.dumps({"version": candidate.get("version"), "digest": package_digest(candidate)}, indent=2, sort_keys=True) + "\n",
+                json.dumps(
+                    {
+                        "version": candidate.get("version"),
+                        "digest": package_digest(candidate),
+                    },
+                    indent=2,
+                    sort_keys=True,
+                )
+                + "\n",
             )
-            secure_file(paths["package"] / "source.json", json.dumps(provenance, indent=2, sort_keys=True) + "\n")
+            secure_file(
+                paths["package"] / "source.json",
+                json.dumps(provenance, indent=2, sort_keys=True) + "\n",
+            )
             for other in candidate["harnesses"]:
                 if managed_agents(role, other, home):
                     install_agents(candidate, other, home, False)
@@ -1906,8 +2046,17 @@ def role_command(argv: list[str]) -> int:
         parser.error("--force-uninstall requires --uninstall")
     if args.check and args.reset:
         parser.error("--check cannot be combined with --reset")
-    if args.update and (args.check or args.reset or args.uninstall or args.update_check or args.skill_only or args.mcp_only):
-        parser.error("--update cannot be combined with check/reset/uninstall/update-check/component recovery")
+    if args.update and (
+        args.check
+        or args.reset
+        or args.uninstall
+        or args.update_check
+        or args.skill_only
+        or args.mcp_only
+    ):
+        parser.error(
+            "--update cannot be combined with check/reset/uninstall/update-check/component recovery"
+        )
     if args.update and not args.harness:
         parser.error("--update requires --harness")
     for other in ("check", "uninstall", "reset"):
@@ -1946,7 +2095,13 @@ def role_command(argv: list[str]) -> int:
         # Saved packages are for recovery and update inspection; explicit
         # install/check/update resolves fresh source metadata instead.
         saved = private_root(home) / "packages" / args.role if args.role else None
-        recovery = args.skill_only or args.mcp_only or args.update_check or args.uninstall or args.update
+        recovery = (
+            args.skill_only
+            or args.mcp_only
+            or args.update_check
+            or args.uninstall
+            or args.update
+        )
         if args.update and saved and saved.is_dir():
             role = load_role_package(str(saved))
         else:
@@ -1996,7 +2151,9 @@ def role_command(argv: list[str]) -> int:
                 if not remaining and role.get("mcp"):
                     role_paths(role, home)["mcp_launcher"].unlink(missing_ok=True)
                     role_paths(role, home)["mcp_credential"].unlink(missing_ok=True)
-                if remove_legacy_mcp_registration(home, role["id"], args.force_uninstall):
+                if remove_legacy_mcp_registration(
+                    home, role["id"], args.force_uninstall
+                ):
                     print(f"removed legacy editor MCP registration for {role['id']}")
             elif role.get("skill"):
                 uninstall_private_skill(role, home, args.force_uninstall)
@@ -2077,7 +2234,11 @@ def role_command(argv: list[str]) -> int:
                 )
                 + "\n",
             )
-            secure_file(package / "source.json", json.dumps(catalog_provenance(args.catalog), indent=2, sort_keys=True) + "\n")
+            secure_file(
+                package / "source.json",
+                json.dumps(catalog_provenance(args.catalog), indent=2, sort_keys=True)
+                + "\n",
+            )
             existing = managed_agents(role, args.harness, home)
             expected = expected_agents(role, args.harness, home)
             for path in expected:
@@ -2117,7 +2278,9 @@ def bootstrap_command(argv: list[str]) -> int:
         prog="install.py bootstrap",
         description="Bootstrap one role from an HTTPS GitHub repository URL.",
     )
-    parser.add_argument("--repo", required=True, help="HTTPS GitHub role-catalog repository URL")
+    parser.add_argument(
+        "--repo", required=True, help="HTTPS GitHub role-catalog repository URL"
+    )
     parser.add_argument("--role", required=True, help="role ID in that catalog")
     parser.add_argument("--harness", required=True, choices=("copilot", "claude"))
     parser.add_argument("--ref", default="main", help="catalog branch, tag or commit")
@@ -2127,8 +2290,12 @@ def bootstrap_command(argv: list[str]) -> int:
         args.repo.strip(),
     )
     if not match:
-        parser.error("--repo must be a canonical https://github.com/<owner>/<repository> URL")
-    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", args.ref) or ".." in args.ref.split("/"):
+        parser.error(
+            "--repo must be a canonical https://github.com/<owner>/<repository> URL"
+        )
+    if not re.fullmatch(
+        r"[A-Za-z0-9][A-Za-z0-9._/-]{0,199}", args.ref
+    ) or ".." in args.ref.split("/"):
         parser.error("unsafe catalog ref")
     owner, name = match.groups()
     url = f"https://raw.githubusercontent.com/{owner}/{name}/{args.ref}/install.py"
@@ -2138,12 +2305,19 @@ def bootstrap_command(argv: list[str]) -> int:
             download(url, target)
             source = target.read_text(encoding="utf-8")
             if "def role_command(" not in source or "def main(" not in source:
-                raise InstallError("downloaded catalog installer is not the expected role installer")
+                raise InstallError(
+                    "downloaded catalog installer is not the expected role installer"
+                )
             result = subprocess.run(
                 [
-                    sys.executable, str(target), "--role", args.role,
-                    "--harness", args.harness,
-                    "--catalog", f"https://raw.githubusercontent.com/{owner}/{name}/{args.ref}/roles",
+                    sys.executable,
+                    str(target),
+                    "--role",
+                    args.role,
+                    "--harness",
+                    args.harness,
+                    "--catalog",
+                    f"https://raw.githubusercontent.com/{owner}/{name}/{args.ref}/roles",
                 ],
                 check=False,
             )
