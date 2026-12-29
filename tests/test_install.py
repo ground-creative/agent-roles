@@ -972,6 +972,49 @@ class InstallerTest(unittest.TestCase):
             "mcp__agent-board-developer__*", role["harnesses"]["claude"]["tools"]
         )
 
+    def test_first_mcp_install_creates_launcher_before_adapter_and_rolls_back_credentials(
+        self,
+    ) -> None:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/mcp-first-install", "developer"
+        )
+        config = json.loads((package / "role.json").read_text())
+        config["mcp"] = {
+            "source": str(self.source), "path": ".", "ref": "main",
+            "server": "agent-board-developer", "role": "developer",
+        }
+        (package / "role.json").write_text(json.dumps(config))
+        (self.source / "scripts").mkdir(exist_ok=True)
+        (self.source / "package.json").write_text(
+            json.dumps({"name": "@ground-creative/agent-board-mcp", "version": "0.1.0"})
+        )
+        (self.source / "scripts/install.mjs").write_text("// adapter")
+        role = installer.load_role_package(str(package))
+        paths = installer.role_paths(role, self.home)
+
+        def build(command: list[str], cwd: pathlib.Path, env: dict[str, str]) -> None:
+            if command[1:] == ["run", "build"]:
+                (cwd / "build").mkdir()
+                (cwd / "build/index.js").write_text("// built")
+
+        def adapter(*args: object, **kwargs: object) -> None:
+            self.assertTrue(paths["mcp_launcher"].is_file())
+            self.assertEqual(paths["mcp_launcher"].stat().st_mode & 0o777, 0o700)
+            raise installer.InstallError("simulated registration failure")
+
+        completed = subprocess.CompletedProcess(["node", "--version"], 0, stdout="v22.12.0\n")
+        with mock.patch.object(installer, "process_executable", return_value="node"), \
+             mock.patch.object(installer.subprocess, "run", return_value=completed), \
+             mock.patch.object(installer, "run_process", side_effect=build), \
+             mock.patch.object(installer, "mcp_adapter_at", side_effect=adapter), \
+             mock.patch.object(installer.getpass, "getpass", return_value="synthetic-token"):
+            with self.assertRaises(installer.InstallError):
+                installer.install_mcp(role, "copilot", None, None, self.home, False)
+        self.assertFalse(paths["mcp"].exists())
+        self.assertFalse(paths["mcp_manifest"].exists())
+        self.assertFalse(paths["mcp_credential"].exists())
+        self.assertFalse(paths["mcp_launcher"].exists())
+
     def test_bootstrap_executes_downloaded_installer(self) -> None:
         calls: list[list[str]] = []
 

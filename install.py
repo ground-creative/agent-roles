@@ -1276,20 +1276,20 @@ def install_mcp(
         )
         # The configured entry path is stable across updates. Validate it before
         # activation; a fresh install permits the staged path until it is renamed.
-        mcp_adapter_at(
-            paths,
-            role,
-            harness,
-            home,
-            "check" if exists else "install",
-            paths["mcp"] / "build" / "index.js",
-            staging,
-        )
-        if paths["mcp"].exists():
-            paths["mcp"].replace(previous)
-        staging.replace(paths["mcp"])
         try:
             ensure_mcp_credentials(role, home)
+            mcp_adapter_at(
+                paths,
+                role,
+                harness,
+                home,
+                "check" if exists else "install",
+                paths["mcp"] / "build" / "index.js",
+                staging,
+            )
+            if paths["mcp"].exists():
+                paths["mcp"].replace(previous)
+            staging.replace(paths["mcp"])
             secure_file(
                 paths["mcp_manifest"],
                 json.dumps(manifest, indent=2, sort_keys=True) + "\n",
