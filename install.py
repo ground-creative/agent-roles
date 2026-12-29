@@ -1015,7 +1015,9 @@ def check_component_updates(role: dict, home: pathlib.Path) -> str:
             else:
                 try:
                     declaration = (
-                        fresh if "fresh" in locals() and fresh.get("mcp") else manifest
+                        fresh["mcp"]
+                        if "fresh" in locals() and fresh.get("mcp")
+                        else manifest
                     )
                     if declaration.get("path", ".") != manifest.get(
                         "path", "."
@@ -1183,14 +1185,16 @@ def mcp_smoke_test(role: dict, harness: str, home: pathlib.Path) -> None:
     if harness == "claude":
         # Claude registration is inspected by its adapter; process environment is
         # reconstructed from the manifest for the isolated protocol check.
-        entry = {"command": str(paths["mcp_launcher"]),
-                 "args": [process_executable("node"), str(paths["mcp"] / "build/index.js")],
-                 "env": {"AGENT_BOARD_ROLE": role["mcp"]["role"]}}
+        entry = {
+            "command": str(paths["mcp_launcher"]),
+            "args": [process_executable("node"), str(paths["mcp"] / "build/index.js")],
+            "env": {"AGENT_BOARD_ROLE": role["mcp"]["role"]},
+        }
     else:
         entry = read_json(config).get("mcpServers", {}).get(role["mcp"]["server"])
         if not isinstance(entry, dict):
             raise InstallError(f"MCP registration is missing: {config}")
-    script = r'''const { spawn } = require("node:child_process");
+    script = r"""const { spawn } = require("node:child_process");
 const entry = JSON.parse(process.argv[1]);
 const env = { PATH: process.env.PATH, HOME: process.env.HOME, ...entry.env };
 const child = spawn(entry.command, entry.args, { env, stdio: ["pipe", "pipe", "pipe"] });
@@ -1225,19 +1229,37 @@ child.on("close", code => {
 send({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
   protocolVersion: "2025-06-18", capabilities: {},
   clientInfo: { name: "agent-roles-installer-check", version: "1" }
-} });'''
+} });"""
     env = dict(os.environ)
     env["HOME"] = str(home)
     if harness == "claude":
         env["CLAUDE_CONFIG_DIR"] = str(home / ".claude")
     result = subprocess.run(
         [process_executable("node"), "-e", script, json.dumps(entry)],
-        env=env, capture_output=True, text=True, timeout=25,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=25,
     )
     if result.returncode != 0:
-        error = re.sub(r"(?:gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)", "[redacted]", result.stderr.strip())
-        raise InstallError(f"MCP startup verification failed: {error or 'unknown process failure'}")
+        error = re.sub(
+            r"(?:gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)",
+            "[redacted]",
+            result.stderr.strip(),
+        )
+        raise InstallError(
+            f"MCP startup verification failed: {error or 'unknown process failure'}"
+        )
     print(result.stdout.strip())
+
+
+def claude_executable() -> str:
+    path = shutil.which("claude")
+    if not path:
+        raise InstallError(
+            "claude CLI not found; the Claude harness requires the 'claude' CLI on PATH"
+        )
+    return path
 
 
 def mcp_adapter(
@@ -1247,6 +1269,8 @@ def mcp_adapter(
     operation: str,
     entry: pathlib.Path | None = None,
 ) -> None:
+    if harness == "claude":
+        claude_executable()
     paths = role_paths(role, home)
     manifest = read_json(paths["mcp_manifest"])
     command = [
@@ -2184,10 +2208,11 @@ def role_command(argv: list[str]) -> int:
         and not args.update_check
         and not args.credentials
         and not args.check
+        and not args.uninstall
         and not args.harness
     ):
         parser.error(
-            "--harness is required unless checking a saved role or recovering one component"
+            "--harness is required unless checking, uninstalling, or recovering a saved role"
         )
     home = (args.home or pathlib.Path.home()).expanduser().resolve()
     try:
@@ -2226,6 +2251,20 @@ def role_command(argv: list[str]) -> int:
             if len(packages) == 1:
                 args.role = packages[0].name
                 saved = packages[0]
+            else:
+                credential_packages = []
+                for package in packages:
+                    try:
+                        if load_role_package(str(package)).get("mcp"):
+                            credential_packages.append(package)
+                    except InstallError:
+                        continue
+                if len(credential_packages) == 1:
+                    args.role = credential_packages[0].name
+                    saved = credential_packages[0]
+                else:
+                    print("specify --role <id> with --credentials", file=sys.stderr)
+                    return 1
         recovery = (
             args.skill_only
             or args.mcp_only
@@ -2233,9 +2272,15 @@ def role_command(argv: list[str]) -> int:
             or args.uninstall
             or args.update
             or args.credentials
+            or args.check
         )
         if args.update and saved and saved.is_dir():
             role = load_role_package(str(saved))
+        elif recovery and not args.package and (saved is None or not saved.is_dir()):
+            # The saved package is the record of what was installed. Without it
+            # this role is not installed, so do not reach for the catalog.
+            print(f"not installed: role={args.role or 'unknown'}")
+            return 0 if args.check or args.update_check else 1
         else:
             role = resolve_role(
                 args.role, args.package, args.catalog, saved if recovery else None
@@ -2290,23 +2335,66 @@ def role_command(argv: list[str]) -> int:
                     home, role["id"], args.force_uninstall
                 ):
                     print(f"removed legacy editor MCP registration for {role['id']}")
-            elif role.get("skill"):
-                uninstall_private_skill(role, home, args.force_uninstall)
+            else:
+                installed_harnesses = [
+                    name for name in role["harnesses"] if managed_agents(role, name, home)
+                ]
+                if role.get("mcp") and role_paths(role, home)["mcp_manifest"].is_file():
+                    check_mcp(role, home)
+                    for name in installed_harnesses:
+                        mcp_adapter(role, name, home, "uninstall")
+                    shutil.rmtree(role_paths(role, home)["mcp"])
+                    role_paths(role, home)["mcp_manifest"].unlink()
+                for name in installed_harnesses:
+                    uninstall_agents(role, name, home, args.force_uninstall)
+                if role.get("skill"):
+                    uninstall_private_skill(role, home, args.force_uninstall)
+                if role.get("mcp"):
+                    role_paths(role, home)["mcp_launcher"].unlink(missing_ok=True)
+                    role_paths(role, home)["mcp_credential"].unlink(missing_ok=True)
+                remove_legacy_mcp_registration(home, role["id"], args.force_uninstall)
+            remaining_roles = [
+                name for name in role["harnesses"] if managed_agents(role, name, home)
+            ]
+            if not remaining_roles:
+                shutil.rmtree(role_paths(role, home)["package"], ignore_errors=True)
+                role_paths(role, home)["bin"].unlink(missing_ok=True)
+                for manifest in (
+                    role_paths(role, home)["manifest"],
+                    role_paths(role, home)["mcp_manifest"],
+                ):
+                    manifest.unlink(missing_ok=True)
             print(
                 f"uninstalled role={role['id']}"
-                + (f" harness={args.harness}" if args.harness else " skill-only")
+                + (f" harness={args.harness}" if args.harness else "")
             )
             return 0
         if args.update:
             update_role(role, args.harness, args.catalog, home)
             return 0
         if args.update_check:
+            if saved and saved.is_dir():
+                installed = load_role_package(str(saved))
+                check_saved_package(installed, home)
+                if not any(
+                    role_paths(installed, home)[key].exists()
+                    for key in ("manifest", "mcp_manifest")
+                ):
+                    print(f"not installed: role={installed['id']}")
+                    return 0
+                role = installed
             print(check_component_updates(role, home))
             return 0
         if args.check:
             if saved and saved.is_dir():
                 installed = load_role_package(str(saved))
                 check_saved_package(installed, home)
+                if not any(
+                    role_paths(installed, home)[key].exists()
+                    for key in ("manifest", "mcp_manifest")
+                ):
+                    print(f"not installed: role={installed['id']}")
+                    return 0
                 role = installed
             if (
                 role.get("mcp")

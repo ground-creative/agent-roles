@@ -424,14 +424,32 @@ class InstallerTest(unittest.TestCase):
             (self.home / ".copilot/agents/Devops.agent.md").read_text(),
         )
         result = subprocess.run(
-            [sys.executable, str(self.paths["bin"]), "--check", "--home", str(self.home)],
-            env=environment, capture_output=True, text=True,
+            [
+                sys.executable,
+                str(self.paths["bin"]),
+                "--check",
+                "--home",
+                str(self.home),
+            ],
+            env=environment,
+            capture_output=True,
+            text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("ok role=devops", result.stdout)
         result = subprocess.run(
-            [sys.executable, str(self.paths["bin"]), "--uninstall", "--harness", "copilot", "--home", str(self.home)],
-            env=environment, capture_output=True, text=True,
+            [
+                sys.executable,
+                str(self.paths["bin"]),
+                "--uninstall",
+                "--harness",
+                "copilot",
+                "--home",
+                str(self.home),
+            ],
+            env=environment,
+            capture_output=True,
+            text=True,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse((self.home / ".copilot/agents/Devops.agent.md").exists())
@@ -522,11 +540,116 @@ class InstallerTest(unittest.TestCase):
         )
         self.assertFalse(self.paths["skill"].exists())
         self.assertFalse((self.home / ".copilot/agents/Devops.agent.md").exists())
+        # Fully uninstalled role leaves no saved package or private helper.
+        self.assertFalse(self.paths["package"].exists())
+        self.assertFalse(self.paths["bin"].exists())
         other = installer.load_role_package(
             str(pathlib.Path(self.temporary.name) / "packages/developer")
         )
         self.assertTrue(installer.role_paths(other, self.home)["skill"].exists())
         self.assertTrue((self.home / ".claude/agents/developer.md").exists())
+
+    def test_uninstall_without_harness_removes_role_and_checks_report_not_installed(self) -> None:
+        self.install("devops", "copilot")
+        paths = self.paths
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--uninstall",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            0,
+        )
+        self.assertFalse((self.home / ".copilot/agents/Devops.agent.md").exists())
+        self.assertFalse(paths["package"].exists())
+        self.assertFalse(paths["bin"].exists())
+        self.assertFalse(paths["manifest"].exists())
+        self.assertFalse(paths["mcp_manifest"].exists())
+        # After uninstall, role-based check/update-check must report not installed,
+        # not crash on deleted manifests.
+        for flag in ("--check", "--update-check"):
+            result = installer.main(
+                ["--role", "devops", flag, "--home", str(self.home)]
+            )
+            self.assertEqual(result, 0)
+
+    def test_check_reports_not_installed_without_saved_package(self) -> None:
+        self.assertFalse(self.paths["package"].exists())
+        self.assertEqual(
+            installer.main(["--role", "devops", "--check", "--home", str(self.home)]),
+            0,
+        )
+        self.assertEqual(
+            installer.main(["--role", "devops", "--update-check", "--home", str(self.home)]),
+            0,
+        )
+
+    def test_update_check_reports_mcp_without_keyerror(self) -> None:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/mcp-update", "developer"
+        )
+        config = json.loads((package / "role.json").read_text())
+        config["mcp"] = {
+            "source": "https://github.com/ground-creative/agent-board-mcp",
+            "path": ".",
+            "ref": "dev",
+            "server": "agent-board-developer",
+            "role": "developer",
+        }
+        (package / "role.json").write_text(json.dumps(config))
+        role = installer.load_role_package(str(package))
+        paths = installer.role_paths(role, self.home)
+        paths["package"].mkdir(parents=True)
+        installer.secure_file(paths["package"] / "role.json", installer.package_payload(role)["role.json"])
+        installer.secure_file(paths["package"] / "installation.json", json.dumps({"version": "1.0.0", "digest": installer.package_digest(role)}))
+        # Create a valid installed MCP manifest with pinned commit.
+        paths["mcp"].mkdir(parents=True)
+        (paths["mcp"] / "build").mkdir()
+        (paths["mcp"] / "build/index.js").write_text("// runtime")
+        manifest = {
+            "format": 1, "role": "developer", "mcp_role": "developer", "path": ".",
+            "source": config["mcp"]["source"], "ref": "dev", "commit": "a" * 40,
+            "version": "0.1.0", "entry": str(paths["mcp"] / "build/index.js"),
+            "files": installer.tree_files(paths["mcp"]),
+        }
+        installer.secure_file(paths["mcp_manifest"], json.dumps(manifest))
+        with mock.patch.object(installer, "check_mcp", return_value=manifest), \
+             mock.patch.object(installer, "check_mcp_launcher"), \
+             mock.patch.object(installer, "resolve_remote_ref", return_value=("https://example/archive.zip", "b" * 40)), \
+             mock.patch.object(installer, "resolve_role", return_value=role):
+            report = installer.check_component_updates(role, self.home)
+        self.assertIn("mcp:", report)
+        self.assertNotIn("Traceback", report)
+        self.assertNotIn("KeyError", report)
+
+    def test_credentials_requires_role_when_multiple_roles_declare_mcp(self) -> None:
+        first = role_package(pathlib.Path(self.temporary.name) / "packages/cred-a", "cred-a")
+        second = role_package(pathlib.Path(self.temporary.name) / "packages/cred-b", "cred-b")
+        for package in (first, second):
+            config = json.loads((package / "role.json").read_text())
+            config["mcp"] = {
+                "source": str(self.source), "path": ".", "ref": "main",
+                "server": f"agent-board-{package.name}", "role": config["id"],
+            }
+            (package / "role.json").write_text(json.dumps(config))
+        for role_id in ("cred-a", "cred-b"):
+            paths = installer.role_paths(installer.load_role_package(str(pathlib.Path(self.temporary.name) / "packages" / role_id)), self.home)
+            paths["package"].mkdir(parents=True, exist_ok=True)
+            shutil.copytree(pathlib.Path(self.temporary.name) / "packages" / role_id, paths["package"], dirs_exist_ok=True)
+        self.assertEqual(
+            installer.main(["--credentials", "--home", str(self.home)]),
+            1,
+        )
+
+    def test_claude_harness_without_cli_gives_clear_error(self) -> None:
+        with mock.patch.object(installer.shutil, "which", return_value=None):
+            with self.assertRaises(installer.InstallError) as caught:
+                installer.claude_executable()
+        self.assertIn("claude CLI not found", str(caught.exception))
 
     def test_uninstall_pre_mcp_role_ignores_new_mcp_declaration(self) -> None:
         legacy = role_package(
@@ -990,13 +1113,18 @@ class InstallerTest(unittest.TestCase):
         )
         config = json.loads((package / "role.json").read_text())
         config["mcp"] = {
-            "source": str(self.source), "path": ".", "ref": "main",
-            "server": "agent-board-developer", "role": "developer",
+            "source": str(self.source),
+            "path": ".",
+            "ref": "main",
+            "server": "agent-board-developer",
+            "role": "developer",
         }
         (package / "role.json").write_text(json.dumps(config))
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
-        with mock.patch.object(installer.getpass, "getpass", return_value="synthetic-token"):
+        with mock.patch.object(
+            installer.getpass, "getpass", return_value="synthetic-token"
+        ):
             installer.configure_mcp_credential(role, self.home)
             installer.ensure_mcp_credentials(role, self.home)
         runtime = paths["mcp"] / "build"
@@ -1004,13 +1132,14 @@ class InstallerTest(unittest.TestCase):
         (runtime / "index.js").write_text(
             'const readline = require("node:readline");\n'
             'readline.createInterface({input:process.stdin}).on("line", line => {\n'
-            'const m=JSON.parse(line);\n'
+            "const m=JSON.parse(line);\n"
             'if(m.id===1) console.log(JSON.stringify({jsonrpc:"2.0",id:1,result:{protocolVersion:"2025-06-18",capabilities:{tools:{}},serverInfo:{name:"test",version:"1"}}}));\n'
             'if(m.id===2) console.log(JSON.stringify({jsonrpc:"2.0",id:2,result:{tools:[{name:"test_tool"}]}}));\n'
-            '});\n'
+            "});\n"
         )
         entry = {
-            "type": "stdio", "command": str(paths["mcp_launcher"]),
+            "type": "stdio",
+            "command": str(paths["mcp_launcher"]),
             "args": [installer.process_executable("node"), str(runtime / "index.js")],
             "env": {"AGENT_BOARD_ROLE": "developer"},
         }
@@ -1021,8 +1150,12 @@ class InstallerTest(unittest.TestCase):
             installer.mcp_smoke_test(role, "copilot", self.home)
         self.assertIn("MCP startup verified: 1 tools", output.getvalue())
 
-        (runtime / "index.js").write_text('process.stderr.write("server failed\\n"); process.exit(1);\n')
-        with self.assertRaisesRegex(installer.InstallError, "MCP startup verification failed"):
+        (runtime / "index.js").write_text(
+            'process.stderr.write("server failed\\n"); process.exit(1);\n'
+        )
+        with self.assertRaisesRegex(
+            installer.InstallError, "MCP startup verification failed"
+        ):
             installer.mcp_smoke_test(role, "copilot", self.home)
 
     def test_first_mcp_install_creates_launcher_before_adapter_and_rolls_back_credentials(
