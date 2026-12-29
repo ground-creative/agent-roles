@@ -65,6 +65,7 @@ harness in the request when it is not the current one: `for Copilot` or `for Cla
    configuration. The Operator pastes the token at its hidden prompt and presses
    Enter. Never open or guess a terminal, request a token in chat/forms/command
    arguments, or ask for an environment-variable export.
+
 6. **Finish and verify.**
    Run `--check`. A missing credential is reported as `credential: pending`, not
    as a successful live setup. Once the Operator has run the credential command,

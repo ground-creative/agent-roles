@@ -549,7 +549,9 @@ class InstallerTest(unittest.TestCase):
         self.assertTrue(installer.role_paths(other, self.home)["skill"].exists())
         self.assertTrue((self.home / ".claude/agents/developer.md").exists())
 
-    def test_uninstall_without_harness_removes_role_and_checks_report_not_installed(self) -> None:
+    def test_uninstall_without_harness_removes_role_and_checks_report_not_installed(
+        self,
+    ) -> None:
         self.install("devops", "copilot")
         paths = self.paths
         self.assertEqual(
@@ -584,7 +586,9 @@ class InstallerTest(unittest.TestCase):
             0,
         )
         self.assertEqual(
-            installer.main(["--role", "devops", "--update-check", "--home", str(self.home)]),
+            installer.main(
+                ["--role", "devops", "--update-check", "--home", str(self.home)]
+            ),
             0,
         )
 
@@ -604,42 +608,74 @@ class InstallerTest(unittest.TestCase):
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
         paths["package"].mkdir(parents=True)
-        installer.secure_file(paths["package"] / "role.json", installer.package_payload(role)["role.json"])
-        installer.secure_file(paths["package"] / "installation.json", json.dumps({"version": "1.0.0", "digest": installer.package_digest(role)}))
+        installer.secure_file(
+            paths["package"] / "role.json", installer.package_payload(role)["role.json"]
+        )
+        installer.secure_file(
+            paths["package"] / "installation.json",
+            json.dumps({"version": "1.0.0", "digest": installer.package_digest(role)}),
+        )
         # Create a valid installed MCP manifest with pinned commit.
         paths["mcp"].mkdir(parents=True)
         (paths["mcp"] / "build").mkdir()
         (paths["mcp"] / "build/index.js").write_text("// runtime")
         manifest = {
-            "format": 1, "role": "developer", "mcp_role": "developer", "path": ".",
-            "source": config["mcp"]["source"], "ref": "dev", "commit": "a" * 40,
-            "version": "0.1.0", "entry": str(paths["mcp"] / "build/index.js"),
+            "format": 1,
+            "role": "developer",
+            "mcp_role": "developer",
+            "path": ".",
+            "source": config["mcp"]["source"],
+            "ref": "dev",
+            "commit": "a" * 40,
+            "version": "0.1.0",
+            "entry": str(paths["mcp"] / "build/index.js"),
             "files": installer.tree_files(paths["mcp"]),
         }
         installer.secure_file(paths["mcp_manifest"], json.dumps(manifest))
-        with mock.patch.object(installer, "check_mcp", return_value=manifest), \
-             mock.patch.object(installer, "check_mcp_launcher"), \
-             mock.patch.object(installer, "resolve_remote_ref", return_value=("https://example/archive.zip", "b" * 40)), \
-             mock.patch.object(installer, "resolve_role", return_value=role):
+        with mock.patch.object(
+            installer, "check_mcp", return_value=manifest
+        ), mock.patch.object(installer, "check_mcp_launcher"), mock.patch.object(
+            installer,
+            "resolve_remote_ref",
+            return_value=("https://example/archive.zip", "b" * 40),
+        ), mock.patch.object(
+            installer, "resolve_role", return_value=role
+        ):
             report = installer.check_component_updates(role, self.home)
         self.assertIn("mcp:", report)
         self.assertNotIn("Traceback", report)
         self.assertNotIn("KeyError", report)
 
     def test_credentials_requires_role_when_multiple_roles_declare_mcp(self) -> None:
-        first = role_package(pathlib.Path(self.temporary.name) / "packages/cred-a", "cred-a")
-        second = role_package(pathlib.Path(self.temporary.name) / "packages/cred-b", "cred-b")
+        first = role_package(
+            pathlib.Path(self.temporary.name) / "packages/cred-a", "cred-a"
+        )
+        second = role_package(
+            pathlib.Path(self.temporary.name) / "packages/cred-b", "cred-b"
+        )
         for package in (first, second):
             config = json.loads((package / "role.json").read_text())
             config["mcp"] = {
-                "source": str(self.source), "path": ".", "ref": "main",
-                "server": f"agent-board-{package.name}", "role": config["id"],
+                "source": str(self.source),
+                "path": ".",
+                "ref": "main",
+                "server": f"agent-board-{package.name}",
+                "role": config["id"],
             }
             (package / "role.json").write_text(json.dumps(config))
         for role_id in ("cred-a", "cred-b"):
-            paths = installer.role_paths(installer.load_role_package(str(pathlib.Path(self.temporary.name) / "packages" / role_id)), self.home)
+            paths = installer.role_paths(
+                installer.load_role_package(
+                    str(pathlib.Path(self.temporary.name) / "packages" / role_id)
+                ),
+                self.home,
+            )
             paths["package"].mkdir(parents=True, exist_ok=True)
-            shutil.copytree(pathlib.Path(self.temporary.name) / "packages" / role_id, paths["package"], dirs_exist_ok=True)
+            shutil.copytree(
+                pathlib.Path(self.temporary.name) / "packages" / role_id,
+                paths["package"],
+                dirs_exist_ok=True,
+            )
         self.assertEqual(
             installer.main(["--credentials", "--home", str(self.home)]),
             1,

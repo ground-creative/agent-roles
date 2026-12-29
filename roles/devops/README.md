@@ -27,10 +27,10 @@ only the approved update operation replaces its managed components later.
 Developer and Devops are two roles of one team. They work from one GitHub
 Projects board and are installed separately:
 
-| Role | Does | On the board |
-| --- | --- | --- |
-| Developer | Writes the code: proposes the approach on a card, implements after the reviewer's reply, tests the change | Writes the card and moves it from `Todo` to `In review` or `Waiting` |
-| Devops | Ships and checks the work: reviews, deploys, verifies, audits | Reviews the card and moves it to `Requires followup`, `Production` or `Done` |
+| Role      | Does                                                                                                      | On the board                                                                 |
+| --------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Developer | Writes the code: proposes the approach on a card, implements after the reviewer's reply, tests the change | Writes the card and moves it from `Todo` to `In review` or `Waiting`         |
+| Devops    | Ships and checks the work: reviews, deploys, verifies, audits                                             | Reviews the card and moves it to `Requires followup`, `Production` or `Done` |
 
 Both roles need that board. It is where work is assigned, discussed and approved,
 so without it a role has no shared record and stops at its first question.
@@ -44,10 +44,10 @@ it is.
 Set the board up before the first card. Devops creates it with a script from its
 skill; the operator supplies what the script cannot know.
 
-| Who | Does |
-| --- | --- |
+| Who      | Does                                                                     |
+| -------- | ------------------------------------------------------------------------ |
 | Operator | Says yes to creating the board. Names the organisation and the projects. |
-| Devops | Asks, runs the script, checks the result and records where the board is. |
+| Devops   | Asks, runs the script, checks the result and records where the board is. |
 
 The organisation must exist before this, and the operator's account must be a
 member of it. Creating an organisation is not part of this procedure.

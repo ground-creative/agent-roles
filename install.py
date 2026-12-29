@@ -2337,7 +2337,9 @@ def role_command(argv: list[str]) -> int:
                     print(f"removed legacy editor MCP registration for {role['id']}")
             else:
                 installed_harnesses = [
-                    name for name in role["harnesses"] if managed_agents(role, name, home)
+                    name
+                    for name in role["harnesses"]
+                    if managed_agents(role, name, home)
                 ]
                 if role.get("mcp") and role_paths(role, home)["mcp_manifest"].is_file():
                     check_mcp(role, home)
