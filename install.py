@@ -2205,6 +2205,7 @@ def role_command(argv: list[str]) -> int:
                 or args.update_check
                 or args.update
                 or args.credentials
+                or args.check
             )
             and helper_match
         ):
