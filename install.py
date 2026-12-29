@@ -470,6 +470,22 @@ def ensure_mcp_credentials(role: dict, home: pathlib.Path) -> None:
     if paths["mcp_credential"].is_file() and not paths["mcp_credential"].is_symlink():
         assert_private_path(paths["mcp_credential"], 0o600)
     else:
+        try:
+            terminal = open("/dev/tty", "rb", buffering=0)
+        except OSError as exc:
+            raise InstallError(
+                "no interactive terminal is attached for the GitHub token prompt. "
+                "The Operator must run the documented installer in a visible terminal; "
+                "do not request the token through an agent."
+            ) from exc
+        try:
+            if not terminal.isatty():
+                raise InstallError(
+                    "the GitHub token prompt requires a real interactive terminal; "
+                    "the Operator must run the installer there directly."
+                )
+        finally:
+            terminal.close()
         print(
             "Create a limited-expiry classic GitHub PAT for the Developer account "
             "with repo, project and read:org. Paste it below; typing is hidden.",

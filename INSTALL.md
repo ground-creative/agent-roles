@@ -48,14 +48,19 @@ harness in the request when it is not the current one: `for Copilot` or `for Cla
    to construct this command; the agent runs it. If the Operator explicitly supplied
    a local checkout, use its local installer/source paths instead of replacing them
    with a remote installation.
+
 5. **Handle credentials through the installer.**
    For Developer, read [the Developer guide](roles/developer/README.md). Explain
-   token creation in plain language before starting the installer. Start the install
-   in a visible interactive terminal and direct the Operator to that terminal when
-   it asks `Developer GitHub token:`. The Operator pastes the token there and presses
-   Enter. Typing is hidden; nothing appearing on screen is normal. Never request or
-   accept a token through chat, a question form, a command argument or a file edit.
-   Do not ask for an environment variable or shell export.
+   token creation in plain language before starting the installer. A real terminal
+   already controlled by the Operator is mandatory. Agent-created background
+   terminals may not be visible: do not claim that one exists from its terminal ID
+   or process ID. If no terminal is visible, stop before installation and tell the
+   Operator that they must run the installer themselves in a visible terminal.
+   Never request or accept a token through chat, a question form, a command
+   argument or a file edit. Do not ask for an environment variable or shell export.
+   Only when the Operator can see `Developer GitHub token:` in their own terminal
+   should they paste the token there and press Enter. Typing is hidden; nothing
+   appearing on screen is normal.
 6. **Finish and verify.**
    Run the installer's `--check` command and its read-only `--update-check`. Report
    installed role/skill/MCP versions and `unknown` for unpinned local sources rather
@@ -95,7 +100,8 @@ those paths to complete installation.
 
 ## If the Operator has already started the installer
 
-An existing interactive terminal asking for the token is the correct place to paste
-it. The agent may tell the Operator to switch to that terminal, paste and press Enter.
-The agent must not ask for the value through its chat or tools. If no such terminal
-is visible, stop and start the installation in one; do not fall back to shell exports.
+If the Operator has already started the installer in a terminal they can see and
+it asks for the token, they may paste it there and press Enter. The agent must not
+ask for the value through its chat or tools. If no such terminal is visible, stop;
+do not invent a terminal location, ask the Operator to search for one, restart
+installation in the background, or fall back to shell exports.

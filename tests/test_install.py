@@ -976,12 +976,16 @@ class InstallerTest(unittest.TestCase):
         self,
     ) -> None:
         package = role_package(
-            pathlib.Path(self.temporary.name) / "packages/mcp-first-install", "developer"
+            pathlib.Path(self.temporary.name) / "packages/mcp-first-install",
+            "developer",
         )
         config = json.loads((package / "role.json").read_text())
         config["mcp"] = {
-            "source": str(self.source), "path": ".", "ref": "main",
-            "server": "agent-board-developer", "role": "developer",
+            "source": str(self.source),
+            "path": ".",
+            "ref": "main",
+            "server": "agent-board-developer",
+            "role": "developer",
         }
         (package / "role.json").write_text(json.dumps(config))
         (self.source / "scripts").mkdir(exist_ok=True)
@@ -1002,18 +1006,61 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual(paths["mcp_launcher"].stat().st_mode & 0o777, 0o700)
             raise installer.InstallError("simulated registration failure")
 
-        completed = subprocess.CompletedProcess(["node", "--version"], 0, stdout="v22.12.0\n")
-        with mock.patch.object(installer, "process_executable", return_value="node"), \
-             mock.patch.object(installer.subprocess, "run", return_value=completed), \
-             mock.patch.object(installer, "run_process", side_effect=build), \
-             mock.patch.object(installer, "mcp_adapter_at", side_effect=adapter), \
-             mock.patch.object(installer.getpass, "getpass", return_value="synthetic-token"):
+        completed = subprocess.CompletedProcess(
+            ["node", "--version"], 0, stdout="v22.12.0\n"
+        )
+        with mock.patch.object(
+            installer, "process_executable", return_value="node"
+        ), mock.patch.object(
+            installer.subprocess, "run", return_value=completed
+        ), mock.patch.object(
+            installer, "run_process", side_effect=build
+        ), mock.patch.object(
+            installer, "mcp_adapter_at", side_effect=adapter
+        ), mock.patch.object(
+            installer.getpass, "getpass", return_value="synthetic-token"
+        ):
             with self.assertRaises(installer.InstallError):
                 installer.install_mcp(role, "copilot", None, None, self.home, False)
         self.assertFalse(paths["mcp"].exists())
         self.assertFalse(paths["mcp_manifest"].exists())
         self.assertFalse(paths["mcp_credential"].exists())
         self.assertFalse(paths["mcp_launcher"].exists())
+
+    def test_credential_prompt_requires_a_real_terminal(self) -> None:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/tty-developer", "developer"
+        )
+        config = json.loads((package / "role.json").read_text())
+        config["mcp"] = {
+            "source": str(self.source), "path": ".", "ref": "main",
+            "server": "agent-board-developer", "role": "developer",
+        }
+        (package / "role.json").write_text(json.dumps(config))
+        role = installer.load_role_package(str(package))
+        paths = installer.role_paths(role, self.home)
+
+        def no_terminal(*args: object, **kwargs: object) -> io.TextIOBase:
+            raise OSError("no controlling terminal")
+
+        with mock.patch("builtins.open", side_effect=no_terminal), mock.patch.object(
+            installer.getpass, "getpass"
+        ) as prompt, mock.patch.object(installer, "write_private_credential") as write:
+            with self.assertRaisesRegex(installer.InstallError, "no interactive terminal"):
+                installer.ensure_mcp_credentials(role, self.home)
+        prompt.assert_not_called()
+        write.assert_not_called()
+        self.assertFalse(paths["mcp_credential"].exists())
+        self.assertFalse(paths["mcp_launcher"].exists())
+
+        terminal = mock.MagicMock()
+        terminal.isatty.return_value = True
+        with mock.patch("builtins.open", return_value=terminal), mock.patch.object(
+            installer.getpass, "getpass", return_value="synthetic-token"
+        ) as prompt:
+            installer.ensure_mcp_credentials(role, self.home)
+        prompt.assert_called_once()
+        installer.check_mcp_credentials(role, self.home)
 
     def test_bootstrap_executes_downloaded_installer(self) -> None:
         calls: list[list[str]] = []
