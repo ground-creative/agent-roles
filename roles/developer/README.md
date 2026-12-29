@@ -51,8 +51,13 @@ The role installer delivers three versioned pieces: the role package, the privat
 `dev-rules` skill, and the Developer agent-board MCP server. It does not install
 DevOps or expose the private skill to unrelated agents.
 
-Prerequisites: Python 3, Node 22.12+, npm, and the selected harness. Copilot uses
-its native user MCP configuration; Claude must provide its `claude` CLI.
+Prerequisites: Python 3, Node 22.12+, npm, and the selected harness. Copilot writes
+both native `${COPILOT_HOME:-~/.copilot}/mcp-config.json` and VS Code's
+`${XDG_CONFIG_HOME:-~/.config}/Code/User/mcp.json`. Claude must provide its
+`claude` CLI and stores its registration in the default `$HOME/.claude.json`; the
+installer never sets `CLAUDE_CONFIG_DIR`. If an older install left a stale entry
+in `~/.claude/.claude.json`, remove that `agent-board-developer` entry and re-run
+the Claude install — a missing registration is repaired automatically.
 
 From the role repository, using its published sources:
 

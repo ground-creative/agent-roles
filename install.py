@@ -1391,6 +1391,8 @@ def install_mcp(
         )
         # The configured entry path is stable across updates. Validate it before
         # activation; a fresh install permits the staged path until it is renamed.
+        # Use install (not check) so a missing registration is repaired rather
+        # than treated as an error.
         try:
             ensure_mcp_credentials(role, home)
             mcp_adapter_at(
@@ -1398,7 +1400,7 @@ def install_mcp(
                 role,
                 harness,
                 home,
-                "check" if exists else "install",
+                "install",
                 paths["mcp"] / "build" / "index.js",
                 staging,
             )
@@ -2398,10 +2400,11 @@ def role_command(argv: list[str]) -> int:
                     print(f"not installed: role={installed['id']}")
                     return 0
                 role = installed
-            if (
+            credential_pending = bool(
                 role.get("mcp")
                 and not role_paths(role, home)["mcp_credential"].is_file()
-            ):
+            )
+            if credential_pending:
                 print(
                     f"credential: pending; run python3 {shlex.quote(str(role_paths(role, home)['bin']))} "
                     "--credentials in your own terminal"
@@ -2413,7 +2416,8 @@ def role_command(argv: list[str]) -> int:
                 if role.get("mcp"):
                     check_mcp(role, home)
                     mcp_adapter(role, args.harness, home, "check")
-                    mcp_smoke_test(role, args.harness, home)
+                    if not credential_pending:
+                        mcp_smoke_test(role, args.harness, home)
             elif saved and saved.is_dir():
                 for name in role["harnesses"]:
                     if managed_agents(role, name, home):
@@ -2421,7 +2425,8 @@ def role_command(argv: list[str]) -> int:
                         if role.get("mcp"):
                             check_mcp(role, home)
                             mcp_adapter(role, name, home, "check")
-                            mcp_smoke_test(role, name, home)
+                            if not credential_pending:
+                                mcp_smoke_test(role, name, home)
             print(
                 f"ok role={role['id']}"
                 + (f" harness={args.harness}" if args.harness else "")
@@ -2498,9 +2503,13 @@ def role_command(argv: list[str]) -> int:
                 role, args.harness, args.mcp_source, args.mcp_ref, home, args.reset
             )
         elif role.get("mcp") and args.harness:
-            mcp_adapter(role, args.harness, home, "check")
-            if not args.mcp_only:
-                mcp_adapter(role, args.harness, home, "install")
+            # If the registration is missing (e.g. a user config was reset),
+            # repair it instead of failing on the strict check first.
+            try:
+                mcp_adapter(role, args.harness, home, "check")
+            except InstallError:
+                if not args.mcp_only:
+                    mcp_adapter(role, args.harness, home, "install")
         print(
             f"installed role={role['id']}"
             + (f" harness={args.harness}" if args.harness else " skill-only")

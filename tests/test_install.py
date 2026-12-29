@@ -1300,6 +1300,95 @@ class InstallerTest(unittest.TestCase):
         agents.assert_not_called()
         installer.check_mcp_credentials(role, self.home)
 
+    def _mcp_role_fixture(self, name: str) -> tuple[dict, dict[str, pathlib.Path]]:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages" / name, name
+        )
+        config = json.loads((package / "role.json").read_text())
+        config["mcp"] = {
+            "source": str(self.source),
+            "path": ".",
+            "ref": "main",
+            "server": f"agent-board-{name}",
+            "role": name,
+        }
+        (package / "role.json").write_text(json.dumps(config))
+        role = installer.load_role_package(str(package))
+        paths = installer.role_paths(role, self.home)
+        paths["package"].mkdir(parents=True, exist_ok=True)
+        shutil.copytree(package, paths["package"], dirs_exist_ok=True)
+        installer.secure_file(
+            paths["package"] / "role.json", installer.package_payload(role)["role.json"]
+        )
+        installer.secure_file(
+            paths["package"] / "installation.json",
+            json.dumps({"version": "1.0.0", "digest": installer.package_digest(role)}),
+        )
+        installer.secure_file(paths["bin"], pathlib.Path(installer.__file__).read_text())
+        installer.install_agents(role, "copilot", self.home, False)
+        installer.ensure_mcp_credentials(role, self.home)
+        return role, paths
+
+    def test_check_reports_pending_credential_without_failing_startup(self) -> None:
+        role, paths = self._mcp_role_fixture("pending-check")
+        # A valid MCP manifest/entry exists, but the credential file is missing.
+        paths["mcp"].mkdir(parents=True)
+        (paths["mcp"] / "build").mkdir()
+        (paths["mcp"] / "build/index.js").write_text("// runtime")
+        (paths["mcp"] / "scripts").mkdir()
+        (paths["mcp"] / "scripts/install.mjs").write_text("// adapter")
+        manifest = {
+            "format": 1, "role": role["id"], "mcp_role": role["mcp"]["role"],
+            "path": ".", "source": role["mcp"]["source"], "ref": "main",
+            "commit": "a" * 40, "version": "0.1.0",
+            "entry": str(paths["mcp"] / "build/index.js"),
+            "files": installer.runtime_files(paths["mcp"]),
+        }
+        installer.secure_file(paths["mcp_manifest"], json.dumps(manifest))
+        paths["mcp_credential"].unlink(missing_ok=True)
+
+        with mock.patch.object(installer, "check_mcp", return_value=manifest), \
+             mock.patch.object(installer, "check_mcp_launcher"), \
+             mock.patch.object(installer, "mcp_adapter"), \
+             mock.patch.object(installer, "mcp_smoke_test") as smoke:
+            result = installer.main(
+                ["--role", role["id"], "--harness", "copilot", "--check", "--home", str(self.home)]
+            )
+        self.assertEqual(result, 0)
+        smoke.assert_not_called()
+
+    def test_install_repairs_a_missing_mcp_registration(self) -> None:
+        role, paths = self._mcp_role_fixture("repair-registration")
+        paths["mcp"].mkdir(parents=True)
+        (paths["mcp"] / "build").mkdir()
+        (paths["mcp"] / "build/index.js").write_text("// runtime")
+        (paths["mcp"] / "scripts").mkdir()
+        (paths["mcp"] / "scripts/install.mjs").write_text("// adapter")
+        manifest = {
+            "format": 1, "role": role["id"], "mcp_role": role["mcp"]["role"],
+            "path": ".", "source": role["mcp"]["source"], "ref": "main",
+            "commit": "a" * 40, "version": "0.1.0",
+            "entry": str(paths["mcp"] / "build/index.js"),
+            "files": installer.runtime_files(paths["mcp"]),
+        }
+        installer.secure_file(paths["mcp_manifest"], json.dumps(manifest))
+
+        # check fails (registration missing) -> install must be called to repair it.
+        calls: list[str] = []
+        def flaky(*a: object) -> None:
+            calls.append(a[3])
+            if a[3] == "check":
+                raise installer.InstallError("MCP registration is missing")
+        package = pathlib.Path(self.temporary.name) / "packages" / role["id"]
+        with mock.patch.object(installer, "check_mcp", return_value=manifest), \
+             mock.patch.object(installer, "mcp_adapter", side_effect=flaky):
+            result = installer.main(
+                ["--package", str(package), "--harness", "copilot",
+                 "--home", str(self.home)]
+            )
+        self.assertEqual(result, 0)
+        self.assertIn("install", calls)
+
     def test_bootstrap_executes_downloaded_installer(self) -> None:
         calls: list[list[str]] = []
 
