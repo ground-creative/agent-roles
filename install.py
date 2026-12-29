@@ -464,34 +464,31 @@ def write_private_credential(paths: dict[str, pathlib.Path], value: str) -> None
     assert_private_path(path, 0o600)
 
 
+def configure_mcp_credential(role: dict, home: pathlib.Path) -> None:
+    """Operator-run command: write only the token file, never install components."""
+    if not role.get("mcp"):
+        raise InstallError(f"role {role['id']} has no MCP credential")
+    paths = role_paths(role, home)
+    if paths["mcp_credential"].exists() or paths["mcp_credential"].is_symlink():
+        raise InstallError(
+            "a GitHub credential already exists; revoke/delete it locally before adding a replacement"
+        )
+    print(
+        "Paste a limited-expiry classic GitHub PAT with repo, project and read:org. "
+        "Typing is hidden. This command changes no installed components.",
+        flush=True,
+    )
+    write_private_credential(paths, getpass.getpass("Developer GitHub token: "))
+    print("GitHub credential saved privately; its value was not displayed.")
+
+
 def ensure_mcp_credentials(role: dict, home: pathlib.Path) -> None:
-    """Ask locally once; the value never enters commands, manifests or MCP config."""
+    """Install/check only the launcher; never prompt during an agent installation."""
     paths = role_paths(role, home)
     if paths["mcp_credential"].is_file() and not paths["mcp_credential"].is_symlink():
         assert_private_path(paths["mcp_credential"], 0o600)
-    else:
-        try:
-            terminal = open("/dev/tty", "rb", buffering=0)
-        except OSError as exc:
-            raise InstallError(
-                "no interactive terminal is attached for the GitHub token prompt. "
-                "The Operator must run the documented installer in a visible terminal; "
-                "do not request the token through an agent."
-            ) from exc
-        try:
-            if not terminal.isatty():
-                raise InstallError(
-                    "the GitHub token prompt requires a real interactive terminal; "
-                    "the Operator must run the installer there directly."
-                )
-        finally:
-            terminal.close()
-        print(
-            "Create a limited-expiry classic GitHub PAT for the Developer account "
-            "with repo, project and read:org. Paste it below; typing is hidden.",
-            flush=True,
-        )
-        write_private_credential(paths, getpass.getpass("Developer GitHub token: "))
+    elif paths["mcp_credential"].exists() or paths["mcp_credential"].is_symlink():
+        raise InstallError(f"private credential must be a regular file: {paths['mcp_credential']}")
     launcher = paths["mcp_launcher"]
     if launcher.exists() or launcher.is_symlink():
         assert_private_path(launcher, 0o700)
@@ -513,19 +510,28 @@ def ensure_mcp_credentials(role: dict, home: pathlib.Path) -> None:
             temporary.unlink(missing_ok=True)
             raise
     assert_private_path(launcher, 0o700)
-    print(
-        f"GitHub credential is configured privately for {role['id']}; its value was not displayed."
-    )
+    if paths["mcp_credential"].is_file():
+        print(f"GitHub credential is configured privately for {role['id']}.")
+    else:
+        print(
+            f"Credential pending: run python3 {shlex.quote(str(paths['bin']))} --credentials "
+            "in your own terminal. No other components will be installed."
+        )
 
 
-def check_mcp_credentials(role: dict, home: pathlib.Path) -> None:
+def check_mcp_launcher(role: dict, home: pathlib.Path) -> None:
     paths = role_paths(role, home)
-    assert_private_path(paths["mcp_credential"], 0o600)
     assert_private_path(paths["mcp_launcher"], 0o700)
     if paths["mcp_launcher"].read_text(encoding="utf-8") != mcp_launcher_text(
         role, home
     ):
         raise InstallError("private MCP launcher differs from its expected content")
+
+
+def check_mcp_credentials(role: dict, home: pathlib.Path) -> None:
+    paths = role_paths(role, home)
+    check_mcp_launcher(role, home)
+    assert_private_path(paths["mcp_credential"], 0o600)
     credential = paths["mcp_credential"].read_text(encoding="utf-8")
     if (
         not credential.rstrip("\n")
@@ -1161,7 +1167,7 @@ def check_mcp(role: dict, home: pathlib.Path) -> dict:
         raise InstallError("managed MCP entry is missing")
     if runtime_files(paths["mcp"]) != manifest.get("files"):
         raise InstallError("managed MCP runtime differs from its manifest")
-    check_mcp_credentials(role, home)
+    check_mcp_launcher(role, home)
     return manifest
 
 
@@ -1817,6 +1823,11 @@ def build_role_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--home", type=pathlib.Path, help=argparse.SUPPRESS)
     parser.add_argument(
+        "--credentials",
+        action="store_true",
+        help="operator only: write/replace the private GitHub credential; install nothing",
+    )
+    parser.add_argument(
         "--skill-only",
         action="store_true",
         help="recover/update only the selected role's skill",
@@ -2058,6 +2069,11 @@ def role_command(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if args.uninstall and args.check:
         parser.error("--uninstall cannot be combined with --check")
+    if args.credentials and any(
+        (args.check, args.reset, args.uninstall, args.force_uninstall, args.update,
+         args.update_check, args.skill_only, args.mcp_only, args.harness)
+    ):
+        parser.error("--credentials changes only the private credential; use it alone")
     if args.force_uninstall and not args.uninstall:
         parser.error("--force-uninstall requires --uninstall")
     if args.check and args.reset:
@@ -2088,6 +2104,7 @@ def role_command(argv: list[str]) -> int:
         not args.skill_only
         and not args.mcp_only
         and not args.update_check
+        and not args.credentials
         and not args.harness
     ):
         parser.error(
@@ -2100,23 +2117,33 @@ def role_command(argv: list[str]) -> int:
         helper_match = re.fullmatch(
             r"([a-z0-9]+(?:-[a-z0-9]+)*)-install(?:\.py)?", pathlib.Path(__file__).name
         )
+        saved = private_root(home) / "packages" / args.role if args.role else None
         if (
             not args.role
-            and (args.skill_only or args.mcp_only or args.update_check or args.update)
+            and (
+                args.skill_only or args.mcp_only or args.update_check or args.update
+                or args.credentials
+            )
             and helper_match
         ):
             args.role = helper_match.group(1)
-        # An installed helper carries its package privately, so recovery does
-        # not depend on this repository, its catalog or the original checkout.
-        # Saved packages are for recovery and update inspection; explicit
-        # install/check/update resolves fresh source metadata instead.
-        saved = private_root(home) / "packages" / args.role if args.role else None
+            saved = private_root(home) / "packages" / args.role
+        elif not args.role and args.credentials:
+            package_root = private_root(home) / "packages"
+            packages = sorted(
+                path for path in package_root.iterdir()
+                if path.is_dir() and (path / "role.json").is_file()
+            ) if package_root.is_dir() else []
+            if len(packages) == 1:
+                args.role = packages[0].name
+                saved = packages[0]
         recovery = (
             args.skill_only
             or args.mcp_only
             or args.update_check
             or args.uninstall
             or args.update
+            or args.credentials
         )
         if args.update and saved and saved.is_dir():
             role = load_role_package(str(saved))
@@ -2143,6 +2170,9 @@ def role_command(argv: list[str]) -> int:
             )
         if role.get("skill"):
             check_discovery(home, pathlib.PurePosixPath(role["skill"]["path"]).name)
+        if args.credentials:
+            configure_mcp_credential(role, home)
+            return 0
         if args.uninstall:
             if args.harness:
                 if role.get("mcp") and role_paths(role, home)["mcp_manifest"].is_file():
@@ -2189,6 +2219,11 @@ def role_command(argv: list[str]) -> int:
                 installed = load_role_package(str(saved))
                 check_saved_package(installed, home)
                 role = installed
+            if role.get("mcp") and not role_paths(role, home)["mcp_credential"].is_file():
+                print(
+                    f"credential: pending; run python3 {shlex.quote(str(role_paths(role, home)['bin']))} "
+                    "--credentials in your own terminal"
+                )
             if role.get("skill"):
                 check_private_skill(role, home)
             if args.harness:

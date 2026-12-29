@@ -45,11 +45,12 @@ The role installer stages and builds an immutable snapshot in private storage,
 then registers only the selected role server for the selected harness.
 
 Copilot uses native `${COPILOT_HOME:-~/.copilot}/mcp-config.json`; Claude uses
-its user-scoped CLI registration and receives the configured server reference in
-its agent frontmatter. The role installer asks for its token locally with hidden
-input and stores it in a user-only credential file; a protected launcher supplies
-it to MCP. Tokens are never installer arguments, chat answers or configuration
-values. `--mcp-source`, `--mcp-ref`, and `--mcp-only` are separate from the skill
+its agent frontmatter. Component installation never requests a token: it creates a
+protected launcher and reports credential setup as pending. The Operator runs the
+installed helper's `--credentials` command in their own terminal to write only the
+user-only credential file; a protected launcher supplies it to MCP when it starts.
+Tokens are never installer arguments, chat answers or configuration values.
+`--mcp-source`, `--mcp-ref`, and `--mcp-only` are separate from the skill
 source/recovery flags.
 
 `prompt.md` is the role's instruction: what it is for, how it works, and how it

@@ -20,34 +20,30 @@ prerequisites, explains what will be installed, runs the installer and verifies 
 result. Do not construct shell commands, export environment variables or edit MCP
 configuration yourself.
 
-## Help the agent obtain your GitHub token
+## Store your GitHub token yourself
 
-Before the agent starts the installer, it should help you create the token:
+Create a limited-expiry classic GitHub token:
 
 1. Sign in to GitHub with the account Developer will use.
-2. Open [GitHub's classic-token page](https://github.com/settings/tokens), or go to
-   **Settings → Developer settings → Personal access tokens → Tokens (classic)**.
+2. Open [GitHub's classic-token page](https://github.com/settings/tokens).
 3. Choose **Generate new token → Generate new token (classic)**.
-4. Give it a recognizable name such as `Developer board access` and a limited expiry.
-5. Select `repo`, `project`, and `read:org`. Do not select `admin:org` or `workflow`.
-6. Create the token and leave it available for the next local step.
-7. Make sure the account can access the required repositories and the organization's
-   Projects board. The board owner may need to grant access; a token alone is not enough.
+4. Select exactly `repo`, `project`, and `read:org`. Do not select `admin:org` or
+   `workflow`.
+5. Make sure the account has access to the required repositories and Projects board.
 
-When the agent opens a terminal showing:
+The agent installs all components **without asking for a token**. When installation
+reports `Credential pending`, open your own terminal and run:
 
-```text
-Developer GitHub token:
+```bash
+python3 ~/.local/share/agent-ops/bin/developer-install.py --credentials
 ```
 
-paste the new token into **that terminal** and press **Enter**. Nothing appearing
-while you paste is intentional. Never paste it into chat, a question form, JSON or
-a command. No environment variable is needed.
+Paste the token at `Developer GitHub token:` and press Enter. Typing is hidden.
+This command writes **only the private credential file**: no downloads, builds,
+agent files, MCP registration or other installation. Closing an agent-created
+terminal cannot interfere with it. Never paste the token into chat or JSON.
 
-The private installer stores it in a user-only credential file and a protected
-launcher supplies it to MCP. After installation, reload/restart the harness and
-open a fresh Developer session. The agent can verify `board_whoami` and perform a
-read-only board check without writing a card.
+Afterward, reload/restart the harness and open a fresh Developer session.
 
 ## Installer reference for the agent
 

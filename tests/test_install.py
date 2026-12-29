@@ -1027,39 +1027,49 @@ class InstallerTest(unittest.TestCase):
         self.assertFalse(paths["mcp_credential"].exists())
         self.assertFalse(paths["mcp_launcher"].exists())
 
-    def test_credential_prompt_requires_a_real_terminal(self) -> None:
+    def test_install_never_prompts_and_credentials_command_writes_only_token(self) -> None:
         package = role_package(
             pathlib.Path(self.temporary.name) / "packages/tty-developer", "developer"
         )
         config = json.loads((package / "role.json").read_text())
         config["mcp"] = {
-            "source": str(self.source), "path": ".", "ref": "main",
-            "server": "agent-board-developer", "role": "developer",
+            "source": str(self.source),
+            "path": ".",
+            "ref": "main",
+            "server": "agent-board-developer",
+            "role": "developer",
         }
         (package / "role.json").write_text(json.dumps(config))
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
-
-        def no_terminal(*args: object, **kwargs: object) -> io.TextIOBase:
-            raise OSError("no controlling terminal")
-
-        with mock.patch("builtins.open", side_effect=no_terminal), mock.patch.object(
-            installer.getpass, "getpass"
-        ) as prompt, mock.patch.object(installer, "write_private_credential") as write:
-            with self.assertRaisesRegex(installer.InstallError, "no interactive terminal"):
-                installer.ensure_mcp_credentials(role, self.home)
-        prompt.assert_not_called()
-        write.assert_not_called()
-        self.assertFalse(paths["mcp_credential"].exists())
-        self.assertFalse(paths["mcp_launcher"].exists())
-
-        terminal = mock.MagicMock()
-        terminal.isatty.return_value = True
-        with mock.patch("builtins.open", return_value=terminal), mock.patch.object(
-            installer.getpass, "getpass", return_value="synthetic-token"
-        ) as prompt:
+        shutil.copytree(package, paths["package"])
+        installer.secure_file(paths["bin"], pathlib.Path(installer.__file__).read_text())
+        installer.secure_file(
+            paths["package"] / "role.json", installer.package_payload(role)["role.json"]
+        )
+        installer.secure_file(
+            paths["package"] / "installation.json",
+            json.dumps({"version": "1.0.0", "digest": installer.package_digest(role)}),
+        )
+        with mock.patch.object(installer.getpass, "getpass") as prompt:
             installer.ensure_mcp_credentials(role, self.home)
+        prompt.assert_not_called()
+        self.assertFalse(paths["mcp_credential"].exists())
+        self.assertTrue(paths["mcp_launcher"].is_file())
+        self.assertEqual(paths["mcp_launcher"].stat().st_mode & 0o777, 0o700)
+
+        with mock.patch.object(
+            installer.getpass, "getpass", return_value="synthetic-token"
+        ) as prompt, mock.patch.object(
+            installer, "install_mcp"
+        ) as mcp, mock.patch.object(installer, "install_agents") as agents:
+            result = installer.main([
+                "--role", "developer", "--credentials", "--home", str(self.home)
+            ])
+        self.assertEqual(result, 0)
         prompt.assert_called_once()
+        mcp.assert_not_called()
+        agents.assert_not_called()
         installer.check_mcp_credentials(role, self.home)
 
     def test_bootstrap_executes_downloaded_installer(self) -> None:
@@ -1211,8 +1221,9 @@ class InstallerTest(unittest.TestCase):
             self.assertNotIn("read -rsp", text)
             self.assertNotIn("export AGENT_BOARD", text)
         self.assertIn("https://github.com/settings/tokens", bootstrap)
-        self.assertIn("Developer GitHub token:", bootstrap)
-        self.assertIn("Never request or", bootstrap)
+        self.assertIn("--credentials", bootstrap)
+        self.assertIn("terminal they open", bootstrap)
+        self.assertIn("never asks for a token", bootstrap)
         self.assertIn("user-only private credential file", bootstrap)
         self.assertIn("--check", bootstrap)
         self.assertIn("board_whoami", bootstrap)
@@ -1257,6 +1268,7 @@ class InstallerTest(unittest.TestCase):
         with mock.patch.object(
             installer.getpass, "getpass", return_value="synthetic-token"
         ):
+            installer.configure_mcp_credential(role, self.home)
             installer.ensure_mcp_credentials(role, self.home)
         self.assertEqual(paths["mcp_credential"].stat().st_mode & 0o777, 0o600)
         self.assertEqual(paths["mcp_launcher"].stat().st_mode & 0o777, 0o700)

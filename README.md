@@ -38,8 +38,9 @@ Install the Developer role from https://github.com/ground-creative/agent-roles
 The agent reads [INSTALL.md](INSTALL.md), validates the repository and requested
 role, checks prerequisites, drives the installer, and explains any required local
 action. You do not need to write shell commands, export environment variables or
-edit MCP JSON. For Developer, the agent helps you create a classic GitHub PAT and
-then opens a visible terminal where you paste it once at the hidden prompt.
+edit MCP JSON. For Developer, installation creates all components without a token
+and then gives you one `--credentials` command to run in your own terminal. That
+command stores your classic GitHub PAT privately and installs nothing else.
 
 Read [INSTALL.md](INSTALL.md) before installing or changing the bootstrap process.
 It is the canonical operator/agent workflow and includes token creation and

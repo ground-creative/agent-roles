@@ -33,9 +33,9 @@ harness in the request when it is not the current one: `for Copilot` or `for Cla
 4. **Bootstrap the installer safely.**
    After validating the repository URL, the agent downloads the catalog's installer
    once to a fresh temporary file through its canonical GitHub `main` raw URL. It
-   inspects that installer before execution. It then runs this bootstrap command in
-   a **visible interactive terminal**, substituting only the validated source and
-   requested harness:
+   inspects that installer before execution. It then runs this bootstrap as a
+   **noninteractive command**, substituting only the validated source and requested
+   harness:
 
    ```bash
    python3 <downloaded-install.py> bootstrap \
@@ -44,30 +44,34 @@ harness in the request when it is not the current one: `for Copilot` or `for Cla
    ```
 
    The bootstrap downloads the selected catalog's current installer and hands off
-   in the same terminal, preserving the hidden token prompt. Do not ask the Operator
+   in the same process. Neither command requests a token. Do not ask the Operator
    to construct this command; the agent runs it. If the Operator explicitly supplied
    a local checkout, use its local installer/source paths instead of replacing them
    with a remote installation.
 
-5. **Handle credentials through the installer.**
-   For Developer, read [the Developer guide](roles/developer/README.md). Explain
-   token creation in plain language before starting the installer. A real terminal
-   already controlled by the Operator is mandatory. Agent-created background
-   terminals may not be visible: do not claim that one exists from its terminal ID
-   or process ID. If no terminal is visible, stop before installation and tell the
-   Operator that they must run the installer themselves in a visible terminal.
-   Never request or accept a token through chat, a question form, a command
-   argument or a file edit. Do not ask for an environment variable or shell export.
-   Only when the Operator can see `Developer GitHub token:` in their own terminal
-   should they paste the token there and press Enter. Typing is hidden; nothing
-   appearing on screen is normal.
+5. **Install without credentials, then give one Operator command.**
+   For Developer, read [the Developer guide](roles/developer/README.md). Run the
+   installer normally; it never asks for a token and installs all role, skill,
+   MCP, launcher and registration components. When it reports `Credential pending`,
+   give the Operator exactly this command to run in a terminal they open and
+   control themselves:
+
+   ```bash
+   python3 ~/.local/share/agent-ops/bin/developer-install.py --credentials
+   ```
+
+   That command writes only the private credential file. It downloads nothing,
+   builds nothing, installs no other component, and does not change the agent
+   configuration. The Operator pastes the token at its hidden prompt and presses
+   Enter. Never open or guess a terminal, request a token in chat/forms/command
+   arguments, or ask for an environment-variable export.
 6. **Finish and verify.**
-   Run the installer's `--check` command and its read-only `--update-check`. Report
-   installed role/skill/MCP versions and `unknown` for unpinned local sources rather
-   than claiming an update result. Ask the Operator to reload/restart the harness and
-   open a new session with the installed role. Verify `board_whoami` and one read-only
-   board call when credentials/project declarations are available. Do not write to a
-   board merely to test installation.
+   Run `--check`. A missing credential is reported as `credential: pending`, not
+   as a successful live setup. Once the Operator has run the credential command,
+   run `--check` again and read-only `--update-check`. Report installed versions
+   and ask the Operator to reload/restart the harness and open a fresh Developer
+   session. Verify `board_whoami` and one read-only board call when credentials
+   and project declarations are available. Never write a board to test setup.
 7. **Recover or stop honestly.**
    A missing prerequisite, unauthorized source, changed managed file, invalid token,
    missing permission or failed check is a blocker. Name the exact redacted error and
@@ -98,10 +102,11 @@ uses a protected launcher when MCP starts. The MCP configuration contains neithe
 the token nor an environment-variable reference. The Operator does not need to know
 those paths to complete installation.
 
-## If the Operator has already started the installer
+## Credential setup is deliberately separate
 
-If the Operator has already started the installer in a terminal they can see and
-it asks for the token, they may paste it there and press Enter. The agent must not
-ask for the value through its chat or tools. If no such terminal is visible, stop;
-do not invent a terminal location, ask the Operator to search for one, restart
-installation in the background, or fall back to shell exports.
+If no credential exists after component installation, give the Operator the single
+`--credentials` command above. They run it in a terminal they open themselves; the
+agent does not need a terminal for installation and cannot see or receive the token.
+Closing an agent terminal does not lose installed components or interfere with this
+separate step. If the credential is missing, MCP reports pending setup rather than
+starting successfully.
