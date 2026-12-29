@@ -429,6 +429,12 @@ class InstallerTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("ok role=devops", result.stdout)
+        result = subprocess.run(
+            [sys.executable, str(self.paths["bin"]), "--uninstall", "--harness", "copilot", "--home", str(self.home)],
+            env=environment, capture_output=True, text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.home / ".copilot/agents/Devops.agent.md").exists())
 
     def test_drift_is_detected_and_not_uninstalled(self) -> None:
         self.install()
