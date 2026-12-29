@@ -13,7 +13,6 @@ import unittest
 from unittest import mock
 import zipfile
 
-
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 SPEC = importlib.util.spec_from_file_location("role_installer", ROOT / "install.py")
 installer = importlib.util.module_from_spec(SPEC)
@@ -23,7 +22,9 @@ SPEC.loader.exec_module(installer)
 SOURCE = pathlib.Path("unused: tests construct isolated source fixtures")
 
 
-def role_package(root: pathlib.Path, name: str, skill: str | None = None) -> pathlib.Path:
+def role_package(
+    root: pathlib.Path, name: str, skill: str | None = None
+) -> pathlib.Path:
     root.mkdir(parents=True, exist_ok=True)
     config = {
         "schema": 1,
@@ -33,12 +34,20 @@ def role_package(root: pathlib.Path, name: str, skill: str | None = None) -> pat
         "description": f"Test {name} role",
         "argument_hint": "Task",
         "harnesses": {
-            "copilot": {"tools": ["read", "execute"], "plan_tools": ["read", "request_agent_handoff"], "planning": "separate-view"},
+            "copilot": {
+                "tools": ["read", "execute"],
+                "plan_tools": ["read", "request_agent_handoff"],
+                "planning": "separate-view",
+            },
             "claude": {"tools": ["Read", "Bash"], "planning": "native-mode"},
         },
     }
     if skill:
-        config["skill"] = {"source": "https://github.com/example/skills", "path": f"skills/{skill}", "ref": "main"}
+        config["skill"] = {
+            "source": "https://github.com/example/skills",
+            "path": f"skills/{skill}",
+            "ref": "main",
+        }
     (root / "role.json").write_text(json.dumps(config))
     (root / "prompt.md").write_text(f"You are the test {name} role.\n")
     (root / "plan.md").write_text(f"Plan only for the test {name} role.\n")
@@ -51,29 +60,65 @@ class InstallerTest(unittest.TestCase):
         self.home = pathlib.Path(self.temporary.name) / "home"
         self.home.mkdir()
         self.source = pathlib.Path(self.temporary.name) / "source"
-        for role, skill_name in (("developer", "dev-rules"), ("devops", "devops-rules")):
-            role_package(pathlib.Path(self.temporary.name) / "packages" / role, role, skill_name)
+        for role, skill_name in (
+            ("developer", "dev-rules"),
+            ("devops", "devops-rules"),
+        ):
+            role_package(
+                pathlib.Path(self.temporary.name) / "packages" / role, role, skill_name
+            )
             skill = self.source / "skills" / skill_name
             (skill / "references" / "languages").mkdir(parents=True)
-            (skill / "SKILL.md").write_text(f"---\nname: {skill_name}\ndescription: Test skill\nmetadata:\n  version: 1.0.0\n---\n# Test role\n[setup](references/setup.md)\n")
+            (skill / "SKILL.md").write_text(
+                f"---\nname: {skill_name}\ndescription: Test skill\nmetadata:\n  version: 1.0.0\n---\n# Test role\n[setup](references/setup.md)\n"
+            )
             (skill / "references" / "setup.md").write_text("# Setup\n")
             (skill / "references" / "languages" / "python.md").write_text("# Python\n")
         unrelated = self.source / "skills" / "web-access"
         unrelated.mkdir(parents=True)
         (unrelated / "SKILL.md").write_text("---\nname: web-access\n---\n")
-        self.paths = installer.role_paths(installer.load_role_package(str(pathlib.Path(self.temporary.name) / "packages/devops")), self.home)
+        self.paths = installer.role_paths(
+            installer.load_role_package(
+                str(pathlib.Path(self.temporary.name) / "packages/devops")
+            ),
+            self.home,
+        )
 
     def tearDown(self) -> None:
         self.temporary.cleanup()
 
     def install(self, role: str = "devops", harness: str = "copilot") -> None:
         package = pathlib.Path(self.temporary.name) / "packages" / role
-        result = installer.main(["--package", str(package), "--harness", harness, "--source", str(self.source), "--home", str(self.home)])
+        result = installer.main(
+            [
+                "--package",
+                str(package),
+                "--harness",
+                harness,
+                "--source",
+                str(self.source),
+                "--home",
+                str(self.home),
+            ]
+        )
         self.assertEqual(result, 0)
 
-    def test_skill_free_role_installs_without_skill_or_capability_recovery(self) -> None:
-        package = role_package(pathlib.Path(self.temporary.name) / "packages/writer", "writer")
-        result = installer.main(["--package", str(package), "--harness", "copilot", "--home", str(self.home)])
+    def test_skill_free_role_installs_without_skill_or_capability_recovery(
+        self,
+    ) -> None:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/writer", "writer"
+        )
+        result = installer.main(
+            [
+                "--package",
+                str(package),
+                "--harness",
+                "copilot",
+                "--home",
+                str(self.home),
+            ]
+        )
         self.assertEqual(result, 0)
         role = installer.load_role_package(str(package))
         self.assertFalse(installer.role_paths(role, self.home)["skill"].exists())
@@ -82,19 +127,40 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("test writer role", text)
         self.assertNotIn("--skill-only", text)
         self.assertNotIn("board", text)
-        self.assertEqual(installer.main(["--package", str(package), "--harness", "copilot", "--check", "--home", str(self.home)]), 0)
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(package),
+                    "--harness",
+                    "copilot",
+                    "--check",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            0,
+        )
 
     def test_remote_role_package_loads_metadata_and_prompt(self) -> None:
-        package = role_package(pathlib.Path(self.temporary.name) / "remote/writer", "writer")
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "remote/writer", "writer"
+        )
+
         def read_url(request: object, timeout: int = 30) -> mock.MagicMock:
             name = request.full_url.rsplit("/", 1)[-1]
             if not (package / name).is_file():
-                raise installer.urllib.error.HTTPError(request.full_url, 404, "not found", None, None)
+                raise installer.urllib.error.HTTPError(
+                    request.full_url, 404, "not found", None, None
+                )
             response = mock.MagicMock()
             response.__enter__.return_value = response
             response.read.return_value = (package / name).read_bytes()
             return response
-        with mock.patch.object(installer.urllib.request, "urlopen", side_effect=read_url):
+
+        with mock.patch.object(
+            installer.urllib.request, "urlopen", side_effect=read_url
+        ):
             role = installer.load_role_package("https://example.invalid/roles/writer")
         self.assertEqual(role["id"], "writer")
         self.assertNotIn("skill", role)
@@ -104,28 +170,64 @@ class InstallerTest(unittest.TestCase):
     def test_devops_installs_only_devops_skill_and_copilot_planner(self) -> None:
         self.install()
         self.assertTrue((self.paths["skill"] / "references/setup.md").is_file())
-        self.assertFalse(installer.role_paths(installer.load_role_package(str(pathlib.Path(self.temporary.name) / "packages/developer")), self.home)["skill"].exists())
+        self.assertFalse(
+            installer.role_paths(
+                installer.load_role_package(
+                    str(pathlib.Path(self.temporary.name) / "packages/developer")
+                ),
+                self.home,
+            )["skill"].exists()
+        )
         self.assertFalse((self.paths["skill"].parent / "web-access").exists())
-        self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--harness", "copilot", "--check", "--home", str(self.home)]), 0)
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--harness",
+                    "copilot",
+                    "--check",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            0,
+        )
         planner = self.home / ".copilot/agents/Devops-Plan.agent.md"
         text = planner.read_text()
         self.assertIn("Plan only for the test devops role.", text)
         self.assertIn("You are the test devops role.", text)
         body = text.split("---\n", 2)[2]
         self.assertNotIn("request_agent_handoff", body)
-        self.assertNotIn("Plan only", (self.home / ".copilot/agents/Devops.agent.md").read_text())
+        self.assertNotIn(
+            "Plan only", (self.home / ".copilot/agents/Devops.agent.md").read_text()
+        )
         self.assertNotIn(str(self.source), text)
         self.assertNotIn("/home/irony", text)
         self.assertNotIn("ms-python.python", text)
-        tools = json.loads(next(line for line in text.splitlines() if line.startswith("tools: "))[7:])
+        tools = json.loads(
+            next(line for line in text.splitlines() if line.startswith("tools: "))[7:]
+        )
         self.assertNotIn("execute", tools)
         self.assertNotIn("edit", tools)
 
     def test_developer_installs_only_developer_and_claude_agent(self) -> None:
         self.install("developer", "claude")
-        paths = installer.role_paths(installer.load_role_package(str(pathlib.Path(self.temporary.name) / "packages/developer")), self.home)
+        paths = installer.role_paths(
+            installer.load_role_package(
+                str(pathlib.Path(self.temporary.name) / "packages/developer")
+            ),
+            self.home,
+        )
         self.assertTrue((paths["skill"] / "references/languages/python.md").is_file())
-        self.assertFalse(installer.role_paths(installer.load_role_package(str(pathlib.Path(self.temporary.name) / "packages/devops")), self.home)["skill"].exists())
+        self.assertFalse(
+            installer.role_paths(
+                installer.load_role_package(
+                    str(pathlib.Path(self.temporary.name) / "packages/devops")
+                ),
+                self.home,
+            )["skill"].exists()
+        )
         text = (self.home / ".claude/agents/developer.md").read_text()
         self.assertIn("name: developer", text)
         self.assertIn("permissionMode: default", text)
@@ -137,35 +239,149 @@ class InstallerTest(unittest.TestCase):
         self.assertFalse((self.home / ".claude/agents/devops.md").exists())
 
     def test_local_recovery_installs_only_selected_skill(self) -> None:
-        result = installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--skill-only", "--source", str(self.source), "--home", str(self.home)])
+        result = installer.main(
+            [
+                "--package",
+                str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                "--skill-only",
+                "--source",
+                str(self.source),
+                "--home",
+                str(self.home),
+            ]
+        )
         self.assertEqual(result, 0)
         self.assertTrue((self.paths["skill"] / "SKILL.md").is_file())
-        self.assertFalse(installer.role_paths(installer.load_role_package(str(pathlib.Path(self.temporary.name) / "packages/developer")), self.home)["skill"].exists())
-        self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--skill-only", "--check", "--home", str(self.home)]), 0)
+        self.assertFalse(
+            installer.role_paths(
+                installer.load_role_package(
+                    str(pathlib.Path(self.temporary.name) / "packages/developer")
+                ),
+                self.home,
+            )["skill"].exists()
+        )
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--skill-only",
+                    "--check",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            0,
+        )
 
     def test_existing_valid_skill_needs_no_fetch_for_check(self) -> None:
         self.install()
-        with mock.patch.object(installer, "fetch_selected_skill", side_effect=AssertionError("unexpected fetch")):
-            self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--harness", "copilot", "--check", "--home", str(self.home)]), 0)
+        with mock.patch.object(
+            installer,
+            "fetch_selected_skill",
+            side_effect=AssertionError("unexpected fetch"),
+        ):
+            self.assertEqual(
+                installer.main(
+                    [
+                        "--package",
+                        str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                        "--harness",
+                        "copilot",
+                        "--check",
+                        "--home",
+                        str(self.home),
+                    ]
+                ),
+                0,
+            )
 
     def test_failed_update_restores_previous_skill(self) -> None:
         self.install()
         original = installer.file_digest(self.paths["skill"] / "SKILL.md")
         source_file = self.source / "skills/devops-rules/SKILL.md"
         source_file.write_text(source_file.read_text() + "\nChanged upstream\n")
-        with mock.patch.object(installer, "check_private_skill", side_effect=[{}, installer.InstallError("simulated post-swap failure")]):
+        with mock.patch.object(
+            installer,
+            "check_private_skill",
+            side_effect=[{}, installer.InstallError("simulated post-swap failure")],
+        ):
             with self.assertRaises(installer.InstallError):
-                installer.install_private_skill(installer.load_role_package(str(pathlib.Path(self.temporary.name) / "packages/devops")), str(self.source), "main", self.home)
-        self.assertEqual(installer.file_digest(self.paths["skill"] / "SKILL.md"), original)
-        self.assertFalse(self.paths["skill"].with_name(self.paths["skill"].name + ".previous").exists())
-        self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--skill-only", "--check", "--home", str(self.home)]), 0)
+                installer.install_private_skill(
+                    installer.load_role_package(
+                        str(pathlib.Path(self.temporary.name) / "packages/devops")
+                    ),
+                    str(self.source),
+                    "main",
+                    self.home,
+                )
+        self.assertEqual(
+            installer.file_digest(self.paths["skill"] / "SKILL.md"), original
+        )
+        self.assertFalse(
+            self.paths["skill"]
+            .with_name(self.paths["skill"].name + ".previous")
+            .exists()
+        )
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--skill-only",
+                    "--check",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            0,
+        )
 
     def test_both_harnesses_have_independent_manifests_and_removal(self) -> None:
         self.install("devops", "copilot")
         self.install("devops", "claude")
-        self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--harness", "copilot", "--check", "--home", str(self.home)]), 0)
-        self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--harness", "claude", "--check", "--home", str(self.home)]), 0)
-        self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--harness", "claude", "--uninstall", "--home", str(self.home)]), 0)
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--harness",
+                    "copilot",
+                    "--check",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            0,
+        )
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--harness",
+                    "claude",
+                    "--check",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            0,
+        )
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--harness",
+                    "claude",
+                    "--uninstall",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            0,
+        )
         self.assertFalse((self.home / ".claude/agents/devops.md").exists())
         self.assertTrue((self.home / ".copilot/agents/Devops.agent.md").exists())
         self.assertTrue(self.paths["skill"].exists())
@@ -173,47 +389,232 @@ class InstallerTest(unittest.TestCase):
     def test_installed_helper_can_restore_missing_skill(self) -> None:
         self.install()
         shutil.rmtree(self.paths["skill"])
-        command = [sys.executable, str(self.paths["bin"]), "--skill-only", "--source", str(self.source), "--home", str(self.home)]
+        command = [
+            sys.executable,
+            str(self.paths["bin"]),
+            "--skill-only",
+            "--source",
+            str(self.source),
+            "--home",
+            str(self.home),
+        ]
         environment = dict(__import__("os").environ)
         environment.pop("AGENT_OPS_HOME", None)
         environment.pop("XDG_DATA_HOME", None)
-        result = subprocess.run(command, env=environment, capture_output=True, text=True)
+        result = subprocess.run(
+            command, env=environment, capture_output=True, text=True
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--harness", "copilot", "--check", "--home", str(self.home)]), 0)
-        self.assertNotIn("role_install.py", (self.home / ".copilot/agents/Devops.agent.md").read_text())
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--harness",
+                    "copilot",
+                    "--check",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            0,
+        )
+        self.assertNotIn(
+            "role_install.py",
+            (self.home / ".copilot/agents/Devops.agent.md").read_text(),
+        )
 
     def test_drift_is_detected_and_not_uninstalled(self) -> None:
         self.install()
         file = self.paths["skill"] / "SKILL.md"
         file.write_text(file.read_text() + "\nlocal change\n")
         package = str(pathlib.Path(self.temporary.name) / "packages/devops")
-        self.assertEqual(installer.main(["--package", package, "--skill-only", "--check", "--home", str(self.home)]), 1)
-        self.assertEqual(installer.main(["--package", package, "--skill-only", "--uninstall", "--home", str(self.home)]), 1)
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    package,
+                    "--skill-only",
+                    "--check",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            1,
+        )
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    package,
+                    "--skill-only",
+                    "--uninstall",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            1,
+        )
         self.assertTrue(file.exists())
-        self.assertEqual(installer.main(["--package", package, "--skill-only", "--source", str(self.source), "--home", str(self.home)]), 1)
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    package,
+                    "--skill-only",
+                    "--source",
+                    str(self.source),
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            1,
+        )
         self.assertIn("local change", file.read_text())
 
     def test_unmanaged_destination_is_not_overwritten(self) -> None:
         self.paths["skill"].mkdir(parents=True)
         (self.paths["skill"] / "SKILL.md").write_text("not mine")
-        self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--skill-only", "--source", str(self.source), "--home", str(self.home)]), 1)
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--skill-only",
+                    "--source",
+                    str(self.source),
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            1,
+        )
         self.assertEqual((self.paths["skill"] / "SKILL.md").read_text(), "not mine")
 
     def test_uninstall_removes_only_selected_role(self) -> None:
         self.install("devops", "copilot")
         self.install("developer", "claude")
-        self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--harness", "copilot", "--uninstall", "--home", str(self.home)]), 0)
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--harness",
+                    "copilot",
+                    "--uninstall",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            0,
+        )
         self.assertFalse(self.paths["skill"].exists())
         self.assertFalse((self.home / ".copilot/agents/Devops.agent.md").exists())
-        other = installer.load_role_package(str(pathlib.Path(self.temporary.name) / "packages/developer"))
+        other = installer.load_role_package(
+            str(pathlib.Path(self.temporary.name) / "packages/developer")
+        )
         self.assertTrue(installer.role_paths(other, self.home)["skill"].exists())
         self.assertTrue((self.home / ".claude/agents/developer.md").exists())
+
+    def test_uninstall_pre_mcp_role_ignores_new_mcp_declaration(self) -> None:
+        legacy = role_package(pathlib.Path(self.temporary.name) / "packages/legacy", "legacy", "dev-rules")
+        role = installer.load_role_package(str(legacy))
+        paths = installer.role_paths(role, self.home)
+        paths["package"].mkdir(parents=True)
+        shutil.copytree(legacy, paths["package"], dirs_exist_ok=True)
+        installer.install_private_skill(role, str(self.source), "main", self.home, True)
+        installer.install_agents(role, "copilot", self.home, False)
+        current = role_package(pathlib.Path(self.temporary.name) / "packages/legacy-current", "legacy")
+        config = json.loads((current / "role.json").read_text())
+        config["mcp"] = {"source": str(self.source), "path": ".", "ref": "main", "server": "agent-board-legacy", "role": "legacy"}
+        (current / "role.json").write_text(json.dumps(config))
+        self.assertEqual(
+            installer.main(["--role", "legacy", "--harness", "copilot", "--uninstall", "--home", str(self.home)]),
+            0,
+        )
+        self.assertFalse((self.home / ".copilot/agents/Legacy.agent.md").exists())
+        self.assertFalse(paths["skill"].exists())
+        self.assertFalse(paths["mcp_manifest"].exists())
+
+    def test_force_uninstall_removes_manifest_owned_drifted_files(self) -> None:
+        self.install()
+        agent = self.home / ".copilot/agents/Devops.agent.md"
+        agent.write_text(agent.read_text() + "\nlocal drift\n")
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--harness",
+                    "copilot",
+                    "--uninstall",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            1,
+        )
+        self.assertTrue(agent.exists())
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--harness",
+                    "copilot",
+                    "--uninstall",
+                    "--force-uninstall",
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            0,
+        )
+        self.assertFalse(agent.exists())
+        self.assertFalse(self.paths["skill"].exists())
+
+    def test_legacy_mcp_uninstall_removes_developer_only(self) -> None:
+        legacy_config = self.home / ".config/Code/User/mcp.json"
+        legacy_config.parent.mkdir(parents=True)
+        legacy_config.write_text(json.dumps({
+            "servers": {
+                "github": {"type": "stdio", "command": "github-mcp"},
+                "agent-board-developer": {
+                    "type": "stdio", "command": "node",
+                    "args": ["/old/agent-board/build/index.js"],
+                    "env": {"AGENT_BOARD_ROLE": "developer", "GITHUB_TOKEN": "synthetic-token"},
+                },
+                "agent-board-devops": {
+                    "type": "stdio", "command": "node",
+                    "args": ["/old/agent-board/build/index.js"],
+                    "env": {"AGENT_BOARD_ROLE": "devops", "GITHUB_TOKEN": "synthetic-token"},
+                },
+            }
+        }))
+        self.assertTrue(installer.remove_legacy_mcp_registration(self.home, "developer", False))
+        remaining = json.loads(legacy_config.read_text())["servers"]
+        self.assertEqual(list(remaining), ["github", "agent-board-devops"])
+        self.assertNotIn("agent-board-developer", remaining)
+        self.assertFalse(installer.remove_legacy_mcp_registration(self.home, "developer", False))
 
     def test_discovery_path_leak_is_refused(self) -> None:
         link = self.home / ".claude/skills/devops-rules"
         link.parent.mkdir(parents=True)
         link.symlink_to(self.paths["skill"])
-        self.assertEqual(installer.main(["--package", str(pathlib.Path(self.temporary.name) / "packages/devops"), "--skill-only", "--source", str(self.source), "--home", str(self.home)]), 1)
+        self.assertEqual(
+            installer.main(
+                [
+                    "--package",
+                    str(pathlib.Path(self.temporary.name) / "packages/devops"),
+                    "--skill-only",
+                    "--source",
+                    str(self.source),
+                    "--home",
+                    str(self.home),
+                ]
+            ),
+            1,
+        )
 
     def test_update_check_reports_current_update_and_unknown(self) -> None:
         self.install()
@@ -236,9 +637,19 @@ class InstallerTest(unittest.TestCase):
 
         with mock.patch.object(installer.urllib.request, "urlopen", side_effect=remote):
             recorded(head)
-            self.assertEqual(installer.main(["--role", "devops", "--update-check", "--home", str(self.home)]), 0)
+            self.assertEqual(
+                installer.main(
+                    ["--role", "devops", "--update-check", "--home", str(self.home)]
+                ),
+                0,
+            )
             recorded("a" * 40)
-            self.assertEqual(installer.main(["--role", "devops", "--update-check", "--home", str(self.home)]), 0)
+            self.assertEqual(
+                installer.main(
+                    ["--role", "devops", "--update-check", "--home", str(self.home)]
+                ),
+                0,
+            )
         self.assertEqual(installer.file_digest(skill), before)
         self.assertTrue(helper.is_file())
 
@@ -246,26 +657,45 @@ class InstallerTest(unittest.TestCase):
         self.install()
         skill = self.paths["skill"] / "SKILL.md"
         before = installer.file_digest(skill)
-        with mock.patch.object(installer.urllib.request, "urlopen", side_effect=installer.urllib.error.URLError("offline")):
-            self.assertEqual(installer.main(["--role", "devops", "--update-check", "--home", str(self.home)]), 0)
+        with mock.patch.object(
+            installer.urllib.request,
+            "urlopen",
+            side_effect=installer.urllib.error.URLError("offline"),
+        ):
+            self.assertEqual(
+                installer.main(
+                    ["--role", "devops", "--update-check", "--home", str(self.home)]
+                ),
+                0,
+            )
         self.assertEqual(installer.file_digest(skill), before)
 
     def test_manifest_cannot_delete_an_unrelated_path(self) -> None:
         self.install()
-        manifest = self.home / ".local/share/agent-ops/manifests/devops-copilot-agent.json"
+        manifest = (
+            self.home / ".local/share/agent-ops/manifests/devops-copilot-agent.json"
+        )
         content = json.loads(manifest.read_text())
         first = next(iter(content["files"]))
         content["files"]["/tmp/not-owned-by-agent-roles"] = content["files"].pop(first)
         manifest.write_text(json.dumps(content))
         with self.assertRaises(installer.InstallError):
-            installer.uninstall_agents(installer.load_role_package(str(pathlib.Path(self.temporary.name) / "packages/devops")), "copilot", self.home)
+            installer.uninstall_agents(
+                installer.load_role_package(
+                    str(pathlib.Path(self.temporary.name) / "packages/devops")
+                ),
+                "copilot",
+                self.home,
+            )
         self.assertTrue((self.home / ".copilot/agents/Devops.agent.md").exists())
 
     def test_download_writes_the_opened_file(self) -> None:
         response = mock.MagicMock()
         response.__enter__.return_value = response
         response.read.side_effect = [b"zip bytes", b""]
-        with tempfile.TemporaryDirectory() as temp, mock.patch.object(installer.urllib.request, "urlopen", return_value=response):
+        with tempfile.TemporaryDirectory() as temp, mock.patch.object(
+            installer.urllib.request, "urlopen", return_value=response
+        ):
             target = pathlib.Path(temp) / "source.zip"
             installer.download("https://example.invalid/source.zip", target)
             self.assertEqual(target.read_bytes(), b"zip bytes")
@@ -283,8 +713,381 @@ class InstallerTest(unittest.TestCase):
             self.assertEqual((output / "SKILL.md").read_text(), "devops")
             self.assertEqual([p.name for p in output.iterdir()], ["SKILL.md"])
 
+    def test_mcp_archive_excludes_dependencies_and_refuses_traversal(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            archive = pathlib.Path(temp) / "source.zip"
+            with zipfile.ZipFile(archive, "w") as zf:
+                zf.writestr("repo-main/package.json", "{}")
+                zf.writestr("repo-main/scripts/install.mjs", "// installer")
+                zf.writestr("repo-main/node_modules/pkg/index.js", "ignored")
+                zf.writestr("repo-main/build/index.js", "ignored")
+            output = pathlib.Path(temp) / "out"
+            installer.extract_mcp_snapshot(archive, output)
+            self.assertTrue((output / "package.json").exists())
+            self.assertFalse((output / "node_modules").exists())
+            self.assertFalse((output / "build").exists())
+
+            bad = pathlib.Path(temp) / "bad.zip"
+            with zipfile.ZipFile(bad, "w") as zf:
+                zf.writestr("repo-main/../escape", "bad")
+            with self.assertRaises(installer.InstallError):
+                installer.extract_mcp_snapshot(bad, pathlib.Path(temp) / "bad-out")
+
+    def test_mcp_source_is_staged_with_version_and_nonsecret_adapter_arguments(
+        self,
+    ) -> None:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/mcp-developer", "developer"
+        )
+        config = json.loads((package / "role.json").read_text())
+        config["mcp"] = {
+            "source": str(self.source),
+            "path": ".",
+            "ref": "main",
+            "server": "agent-board-developer",
+            "role": "developer",
+        }
+        (package / "role.json").write_text(json.dumps(config))
+        (self.source / "scripts").mkdir()
+        (self.source / "package.json").write_text(
+            json.dumps({"name": "@ground-creative/agent-board-mcp", "version": "0.1.0"})
+        )
+        (self.source / "scripts/install.mjs").write_text("// adapter")
+        (self.source / "build").mkdir()
+        (self.source / "build/index.js").write_text("// runtime")
+        role = installer.load_role_package(str(package))
+        paths = installer.role_paths(role, self.home)
+        staging = pathlib.Path(self.temporary.name) / "mcp-staged"
+
+        provenance = installer.fetch_mcp_snapshot(role, None, None, staging)
+        self.assertEqual(provenance["version"], "0.1.0")
+        self.assertEqual(provenance["ref"], "local")
+        self.assertIsNone(provenance["commit"])
+        self.assertFalse((staging / "build").exists())
+
+        paths["mcp"].mkdir(parents=True)
+        shutil.copytree(staging, paths["mcp"], dirs_exist_ok=True)
+        (paths["mcp"] / "build").mkdir()
+        (paths["mcp"] / "build/index.js").write_text("// runtime")
+        manifest = {
+            "format": 1,
+            "role": "developer",
+            **provenance,
+            "entry": str(paths["mcp"] / "build/index.js"),
+            "files": installer.tree_files(paths["mcp"]),
+        }
+        installer.secure_file(paths["mcp_manifest"], json.dumps(manifest))
+        with mock.patch.object(installer.getpass, "getpass", return_value="synthetic-token"):
+            installer.ensure_mcp_credentials(role, self.home)
+        with mock.patch.object(
+            installer, "process_executable", return_value="node"
+        ), mock.patch.object(installer, "run_process") as adapter:
+            installer.mcp_adapter(role, "copilot", self.home, "check")
+        arguments = adapter.call_args.args[0]
+        self.assertIn(str(paths["mcp_launcher"]), arguments)
+        self.assertNotIn("synthetic-token", " ".join(arguments))
+        self.assertNotIn("synthetic-token", json.dumps(manifest))
+        self.assertEqual(installer.check_mcp(role, self.home)["version"], "0.1.0")
+
+        (paths["mcp"] / "build/index.js").write_text("// modified")
+        with self.assertRaises(installer.InstallError):
+            installer.check_mcp(role, self.home)
+
+    def test_mcp_manifest_requires_valid_declaration_and_matching_role(self) -> None:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/invalid-mcp", "developer"
+        )
+        config = json.loads((package / "role.json").read_text())
+        config["mcp"] = {
+            "source": "https://github.com/example/mcp",
+            "path": "..",
+            "ref": "main",
+            "server": "agent-board-developer",
+            "role": "devops",
+        }
+        (package / "role.json").write_text(json.dumps(config))
+        with self.assertRaises(installer.InstallError):
+            installer.load_role_package(str(package))
+
+    def test_mcp_update_check_reports_local_unknown_without_changing_files(
+        self,
+    ) -> None:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/mcp-update", "developer"
+        )
+        config = json.loads((package / "role.json").read_text())
+        config["mcp"] = {
+            "source": str(self.source),
+            "path": ".",
+            "ref": "main",
+            "server": "agent-board-developer",
+            "role": "developer",
+        }
+        (package / "role.json").write_text(json.dumps(config))
+        role = installer.load_role_package(str(package))
+        paths = installer.role_paths(role, self.home)
+        (paths["mcp"] / "build").mkdir(parents=True)
+        (paths["mcp"] / "build/index.js").write_text("runtime")
+        manifest = {
+            "format": 1,
+            "role": "developer",
+            "source": str(self.source),
+            "ref": "local",
+            "commit": None,
+            "version": "0.1.0",
+            "entry": str(paths["mcp"] / "build/index.js"),
+            "files": installer.tree_files(paths["mcp"]),
+        }
+        installer.secure_file(paths["mcp_manifest"], json.dumps(manifest))
+        with mock.patch.object(installer.getpass, "getpass", return_value="synthetic-token"):
+            installer.ensure_mcp_credentials(role, self.home)
+        report = installer.check_component_updates(role, self.home)
+        self.assertIn(
+            "mcp: unknown: the installed MCP server did not come from a pinned commit",
+            report,
+        )
+        self.assertIn("installer:", report)
+        self.assertNotIn("skill:", report)
+
+    def test_role_update_uses_fresh_catalog_and_reports_remote_version(self) -> None:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/fresh-developer", "developer"
+        )
+        config = json.loads((package / "role.json").read_text())
+        config["version"] = "1.0.0"
+        (package / "role.json").write_text(json.dumps(config))
+        role = installer.load_role_package(str(package))
+        saved = installer.role_paths(role, self.home)["package"]
+        shutil.copytree(package, saved)
+        installer.secure_file(
+            saved / "role.json", installer.package_payload(role)["role.json"]
+        )
+        installer.secure_file(
+            saved / "installation.json", json.dumps({"version": "1.0.0", "digest": installer.package_digest(role)})
+        )
+        remote = dict(role)
+        remote["version"] = "1.1.0"
+        with mock.patch.object(
+            installer, "resolve_role", return_value=remote
+        ) as resolved:
+            report = installer.check_component_updates(role, self.home)
+        self.assertIn("role: update available: installed 1.0.0; source 1.1.0", report)
+        self.assertEqual(resolved.call_args.args[2], installer.DEFAULT_CATALOG)
+
+        remote["version"] = "1.0.0"
+        remote["prompt"] = "A changed instruction with the same version.\n"
+        with mock.patch.object(installer, "resolve_role", return_value=remote):
+            report = installer.check_component_updates(role, self.home)
+        self.assertIn("role: update available:", report)
+        self.assertIn("content differs", report)
+
+        (saved / "prompt.md").write_text("Locally modified saved package.\n")
+        with mock.patch.object(installer, "resolve_role") as resolved:
+            report = installer.check_component_updates(role, self.home)
+        self.assertIn("role: error:", report)
+        resolved.assert_not_called()
+
+    def test_developer_skill_references_only_registered_developer_mcp_tools(
+        self,
+    ) -> None:
+        role = installer.load_role_package(str(ROOT / "roles/developer"))
+        skill_root = ROOT.parent / "agent-skills/skills/dev-rules"
+        text = "\n".join(path.read_text() for path in skill_root.rglob("*.md"))
+        for forbidden in ("gh api", "gh auth", "gh pr", "gh --version"):
+            self.assertNotIn(forbidden, text)
+        expected = {
+            "board_whoami",
+            "board_triage",
+            "board_get_card",
+            "board_list",
+            "board_projects",
+            "board_notifications",
+            "board_mark_notification_read",
+            "board_watch_repository",
+            "board_create_card",
+            "board_create_draft",
+            "board_set_priority",
+            "board_comment",
+            "board_edit_comment",
+            "board_draft_read",
+            "board_draft_reply",
+            "board_draft_edit_section",
+            "board_edit_card_body",
+            "board_delete_item",
+            "developer_start_card",
+            "developer_set_status",
+            "developer_ask_question",
+            "developer_handoff_card",
+            "developer_open_pull_request",
+        }
+        import re
+
+        referenced = set(re.findall(r"\b(?:board|developer)_[a-z_]+\b", text))
+        self.assertLessEqual(referenced, expected)
+        self.assertIn("agent-board-developer/*", role["harnesses"]["copilot"]["tools"])
+        self.assertIn(
+            "mcp__agent-board-developer__*", role["harnesses"]["claude"]["tools"]
+        )
+
+    def test_bootstrap_executes_downloaded_installer(self) -> None:
+        calls: list[list[str]] = []
+        def fake_download(url: str, target: pathlib.Path) -> None:
+            self.assertEqual(url, "https://raw.githubusercontent.com/ground-creative/agent-roles/main/install.py")
+            target.write_text("def role_command():\ndef main():\n")
+        def run(command: list[str], check: bool) -> object:
+            calls.append(command)
+            return subprocess.CompletedProcess(command, 0)
+        with mock.patch.object(installer, "download", side_effect=fake_download), mock.patch.object(installer.subprocess, "run", side_effect=run):
+            result = installer.main([
+                "bootstrap", "--repo", "https://github.com/ground-creative/agent-roles",
+                "--role", "developer", "--harness", "copilot",
+            ])
+        self.assertEqual(result, 0)
+        self.assertEqual(calls[0][1].endswith("install.py"), True)
+        self.assertNotEqual(calls[0][1], str(pathlib.Path(installer.__file__)))
+        self.assertEqual(calls[0][2:6], ["--role", "developer", "--harness", "copilot"])
+        self.assertIn("https://raw.githubusercontent.com/ground-creative/agent-roles/main/roles", calls[0])
+        for invalid in ("http://github.com/ground-creative/agent-roles", "https://example.com/ground-creative/agent-roles", "https://github.com/ground-creative/agent-roles?x=1"):
+            with self.assertRaises(SystemExit):
+                installer.bootstrap_command(["--repo", invalid, "--role", "developer", "--harness", "copilot"])
+
+    def test_update_check_covers_installer_without_calling_it_current(self) -> None:
+        package = role_package(pathlib.Path(self.temporary.name) / "packages/installer-check", "installer-check", "dev-rules")
+        role = installer.load_role_package(str(package))
+        paths = installer.role_paths(role, self.home)
+        paths["package"].mkdir(parents=True)
+        installer.secure_file(paths["bin"], f'VERSION = "{installer.VERSION}"\n')
+        with mock.patch.object(installer, "download") as download:
+            result = installer.check_installer_update(paths, {})
+        self.assertIn("source was not recorded", result)
+        download.assert_not_called()
+        source = "https://raw.githubusercontent.com/example/roles"
+        def current(url: str, target: pathlib.Path) -> None:
+            target.write_text(paths["bin"].read_text())
+        with mock.patch.object(installer, "download", side_effect=current):
+            result = installer.check_installer_update(paths, {"installer_source": source, "installer_ref": "main"})
+        self.assertEqual(result, f"installer: current: {installer.VERSION}")
+
+    def test_update_role_restores_saved_package_when_installer_update_fails(self) -> None:
+        package = role_package(pathlib.Path(self.temporary.name) / "packages/update-test", "update-test")
+        role = installer.load_role_package(str(package))
+        paths = installer.role_paths(role, self.home)
+        shutil.copytree(package, paths["package"])
+        installer.secure_file(paths["package"] / "installation.json", json.dumps({"version": "1.0.0", "digest": installer.package_digest(role)}))
+        installer.install_agents(role, "copilot", self.home, False)
+        installer.secure_file(
+            installer.agent_manifest_path(role, "copilot", self.home),
+            json.dumps({
+                "format": 1,
+                "installer_version": installer.VERSION,
+                "role": role["id"],
+                "harness": "copilot",
+                "files": {
+                    str(path): installer.file_digest(path)
+                    for path in installer.expected_agents(role, "copilot", self.home)
+                },
+            }),
+        )
+        installer.secure_file(paths["bin"], f'VERSION = "{installer.VERSION}"\n')
+        original = (paths["package"] / "prompt.md").read_text()
+        candidate = dict(role)
+        candidate["prompt"] = original + "\nUpdated instruction.\n"
+        candidate["version"] = "1.1.0"
+        installer.secure_file(paths["package"] / "role.json", installer.package_payload(role)["role.json"])
+        installer.secure_file(paths["package"] / "source.json", json.dumps({"catalog": "https://example.test/saved/roles", "installer_source": "https://example.test/saved", "installer_ref": "stable"}))
+        with mock.patch.object(installer, "resolve_role", return_value=candidate) as resolved, mock.patch.object(installer, "update_installer", side_effect=installer.InstallError("simulated installer failure")):
+            with self.assertRaises(installer.InstallError):
+                installer.update_role(role, "copilot", installer.DEFAULT_CATALOG, self.home)
+        self.assertEqual(resolved.call_args.args[2], "https://example.test/saved/roles")
+        self.assertEqual((paths["package"] / "prompt.md").read_text(), original)
+        self.assertTrue(paths["bin"].exists())
+        self.assertIn("You are the test update-test role.", (self.home / ".copilot/agents/Update-Test.agent.md").read_text())
+
+    def test_documentation_starts_with_agent_led_repository_installation(self) -> None:
+        root_text = (ROOT / "README.md").read_text()
+        developer_text = (ROOT / "roles/developer/README.md").read_text()
+        bootstrap = (ROOT / "INSTALL.md").read_text()
+        request = "Install the Developer role from https://github.com/ground-creative/agent-roles"
+        for text in (root_text, developer_text):
+            self.assertIn(request, text)
+            self.assertNotIn("read -rsp", text)
+            self.assertNotIn("export AGENT_BOARD", text)
+        self.assertIn("https://github.com/settings/tokens", bootstrap)
+        self.assertIn("Developer GitHub token:", bootstrap)
+        self.assertIn("Never request or", bootstrap)
+        self.assertIn("user-only private credential file", bootstrap)
+        self.assertIn("--check", bootstrap)
+        self.assertIn("board_whoami", bootstrap)
+
+    def test_actual_developer_role_exposes_mcp_for_both_harnesses(self) -> None:
+        role = installer.load_role_package(str(ROOT / "roles/developer"))
+        self.assertEqual(
+            role["mcp"]["source"], "https://github.com/ground-creative/agent-board-mcp"
+        )
+        self.assertEqual(role["mcp"]["role"], "developer")
+        self.assertEqual(role["mcp"]["ref"], "dev")
+        self.assertIn("agent-board-developer/*", role["harnesses"]["copilot"]["tools"])
+        self.assertIn(
+            "mcp__agent-board-developer__*", role["harnesses"]["claude"]["tools"]
+        )
+        self.assertNotIn(
+            "agent-board-developer/*", role["harnesses"]["copilot"]["plan_tools"]
+        )
+        self.assertIn(
+            "agent-board-developer/board_draft_read",
+            role["harnesses"]["copilot"]["plan_tools"],
+        )
+        claude = installer.render_claude(role, self.home)
+        self.assertIn("mcpServers:\n  - agent-board-developer", claude)
+        self.assertIn("card-formats.md", role["prompt"])
+
+    def test_private_token_prompt_writes_protected_single_line_credential(self) -> None:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/token-developer", "developer"
+        )
+        config = json.loads((package / "role.json").read_text())
+        config["mcp"] = {
+            "source": str(self.source), "path": ".", "ref": "main",
+            "server": "agent-board-developer", "role": "developer",
+        }
+        (package / "role.json").write_text(json.dumps(config))
+        role = installer.load_role_package(str(package))
+        paths = installer.role_paths(role, self.home)
+        with mock.patch.object(installer.getpass, "getpass", return_value="synthetic-token"):
+            installer.ensure_mcp_credentials(role, self.home)
+        self.assertEqual(paths["mcp_credential"].stat().st_mode & 0o777, 0o600)
+        self.assertEqual(paths["mcp_launcher"].stat().st_mode & 0o777, 0o700)
+        installer.check_mcp_credentials(role, self.home)
+        launcher = paths["mcp_launcher"].read_text()
+        self.assertNotIn("synthetic-token", launcher)
+        self.assertNotIn("AGENT_BOARD_DEVELOPER_GITHUB_TOKEN", launcher)
+
+        result = subprocess.run(
+            [
+                str(paths["mcp_launcher"]),
+                sys.executable,
+                "-c",
+                "import os; print('present' if os.environ.get('GITHUB_TOKEN') == 'synthetic-token' else 'missing')",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.stdout.strip(), "present")
+        self.assertNotIn("synthetic-token", result.stdout + result.stderr)
+
+        for invalid in ("", "first\nsecond", "carriage\rreturn"):
+            with self.assertRaises(installer.InstallError):
+                installer.write_private_credential(paths, invalid)
+
+        paths["mcp_credential"].chmod(0o644)
+        with self.assertRaises(installer.InstallError):
+            installer.check_mcp_credentials(role, self.home)
+
     def test_archive_traversal_and_symlink_are_refused(self) -> None:
-        for name, mode in (("repo-main/skills/devops-rules/../../escape", 0o100644 << 16), ("repo-main/skills/devops-rules/link", (stat.S_IFLNK | 0o777) << 16)):
+        for name, mode in (
+            ("repo-main/skills/devops-rules/../../escape", 0o100644 << 16),
+            ("repo-main/skills/devops-rules/link", (stat.S_IFLNK | 0o777) << 16),
+        ):
             with self.subTest(name=name), tempfile.TemporaryDirectory() as temp:
                 archive = pathlib.Path(temp) / "source.zip"
                 with zipfile.ZipFile(archive, "w") as zf:
@@ -292,13 +1095,17 @@ class InstallerTest(unittest.TestCase):
                     info.external_attr = mode
                     zf.writestr(info, "bad")
                 with self.assertRaises(installer.InstallError):
-                    installer.extract_selected_skill(archive, "skills/devops-rules", pathlib.Path(temp) / "out")
+                    installer.extract_selected_skill(
+                        archive, "skills/devops-rules", pathlib.Path(temp) / "out"
+                    )
 
     def test_reference_closure_rejects_missing_or_escaping_links(self) -> None:
         with tempfile.TemporaryDirectory() as temp:
             skill = pathlib.Path(temp) / "devops-rules"
             skill.mkdir()
-            (skill / "SKILL.md").write_text("---\nname: devops-rules\nmetadata:\n  version: 1.0.0\n---\n[bad](references/missing.md)\n")
+            (skill / "SKILL.md").write_text(
+                "---\nname: devops-rules\nmetadata:\n  version: 1.0.0\n---\n[bad](references/missing.md)\n"
+            )
             with self.assertRaises(installer.InstallError):
                 installer.validate_skill(skill, "devops-rules")
 

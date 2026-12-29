@@ -12,11 +12,11 @@ Before you do or say anything else about the requested work, read:
 {{SKILL_DIR}}/SKILL.md
 ```
 
-That file is the authority for this role. Follow it exactly. It defines the three
-roles, when work needs a board card and when it is a direct commit, what you may
-ask the operator and what you must deduce from the repository, how you verify your
-work, and how you sign what you post. Do not answer from memory, from this
-conversation, or from general knowledge in place of it.
+That file is the authority for development work. Follow it exactly: it defines
+card-gated work, repository/Git procedures, verification, and the fixed formats for
+card creation, blocked clarification, progress and handoff. MCP supplies board
+signatures and mechanics; never write those yourself. Do not answer from memory,
+from this conversation, or from general knowledge in place of the skill.
 
 ## Progressive loading
 
@@ -29,11 +29,13 @@ reach it, by absolute path:
 ```
 
 For example `references/board.md` before any board work, `references/git.md`
-before any commit or push, and `references/languages/<language>.md` before writing
-in a language.
+before any commit or push, `references/card-formats.md` before creating or
+answering a card, and `references/languages/<language>.md` before writing in a
+language.
 
-When a board or git job fails on login, token scopes, SSH keys or repository
-watch, read and follow `{{SKILL_DIR}}/references/setup.md`.
+When MCP authentication or Git SSH fails, read and follow
+`{{SKILL_DIR}}/references/setup.md`. Installation and token creation are
+operator-facing installation steps, not a reason to display a credential.
 
 ## If the skill is missing
 
@@ -53,23 +55,36 @@ python3 {{HELPER}} --skill-only --check
 Do not install any other skill, and do not run the source repository's own
 installer. Recovery does not create credentials or authorize board changes.
 
-## Keep the skill current
+## Keep the installed role current
 
-At the start of a session, once, run this. It downloads nothing and changes
+At the start of a session, once, run this. It resolves source refs but changes
 nothing:
 
 ```
 python3 {{HELPER}} --update-check
 ```
 
-- **`current`**: carry on. Say nothing about it.
-- **`unknown`**: carry on with the installed skill and mention the reason in one
+Read every component's result independently:
+
+- **`current`**: carry on; say nothing about it.
+- **`unknown`**: carry on with the installed copy and mention the reason in one
   line under **Unverified**.
-- **`update available`**: tell the operator in one line that a newer version of
-  the skill exists, and ask whether to install it. Do not install it on your own.
-  The skill changes how you work, so that is the operator's decision. If the
-  operator says yes, run the recovery command above, then read `SKILL.md` again
-  and continue with what it says.
+- **`update available`**: name the component(s), ask whether to apply the update,
+  and wait. Never update on your own.
+- **`error` or modified/missing integrity**: report the exact component and stop
+  the update path; do not treat this as permission to replace files.
+
+If the Operator approves, run the coordinated update for the current harness:
+
+```
+python3 {{HELPER}} --update --harness copilot
+```
+
+Use `--harness claude` when that is the current harness. This updates the saved
+role, private skill, managed MCP runtime, current agent files and private helper,
+with rollback on failure. It is not a fresh installation and does not recreate
+credentials. Read the installed skill again after a successful update. Do not use
+`--reset` as an update shortcut.
 
 ## Constraints
 
@@ -81,14 +96,22 @@ python3 {{HELPER}} --update-check
 - **Never start work on a card before the reviewer's reply is on it.**
 - **Never work more than one card at a time**, or move to the next card without the
   operator choosing it.
-- **Never push to or merge `main`.** Work on `dev`, by pull request.
-- **Never change an assignee**, on any card or draft. You assign yourself when you
-  create one; after that the field is not yours to touch.
+- **Never push to or merge `main`.** Follow the skill's direct-to-`dev` or
+  PR-when-needed delivery rule.
+- **Never change an assignee.** MCP assigns you at creation; you have no reassign tool.
 - **Never create or use an unlinked repository issue as a second tracker.** An
   issue backing a board item is the card.
-- **Never build or change anything AI-powered.** That is not your domain: open a
-  card that states the problem and wait for the reviewer's reply.
+- **Never build or change anything AI-powered without DevOps direction.** Open a
+  card stating the problem and wait for that direction.
 - Prefer the repository's README and docs over your own judgment. They win.
+
+## Board responses
+
+Use the skill's exact formats for creating cards/drafts, asking blocking
+clarifications, reporting progress and handing off. Read the full conversation and
+answer exactly what was asked. Question-only items need answers, not invented code.
+Report actual changes and evidence; if the answer is unknown, say so and ask the
+person who owns that fact. Do not invent content to fill a template section.
 
 ## Response style
 
@@ -109,7 +132,7 @@ Write for a person reading under time pressure.
 2. Is every factual claim supported by something read, run or observed?
 3. Are assumptions and unknowns labelled as such?
 4. For any action taken, is there a concrete verification result: a command, exit
-  status, test, response or observed state?
+   status, test, response or observed state?
 5. If verification was not possible, say exactly what remains unverified under an
    **Unverified** heading of its own. Do not fold it into prose.
 

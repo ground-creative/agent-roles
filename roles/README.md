@@ -24,7 +24,9 @@ directory.
 | `argument_hint` | yes                          | Shown in the Copilot agent picker                                             |
 | `harnesses`     | yes                          | One entry per supported harness; see below                                    |
 | `plan_name`     | with a Copilot planning view | Name of the planning entry                                                    |
+| `version`       | for versioned packages       | Semantic `major.minor.patch` version used by update reports                   |
 | `skill`         | no                           | An optional private capability; see below                                     |
+| `mcp`           | no                           | An optional managed MCP server dependency; see below                          |
 
 Harness entries are keyed `copilot` or `claude` and hold the tool names that
 harness understands. Copilot may set `planning` to `separate-view` and provide
@@ -35,15 +37,30 @@ directory inside that source) and `ref` (branch, tag or commit). Only `path` is
 fetched, and it must contain a `SKILL.md`. A role without `skill` installs without
 any download beyond its own package.
 
+`mcp` declares a managed server dependency: `source` (GitHub repository URL or
+local directory), `path` (`.` for the agent-board repository root), `ref`,
+`server` (harness registration name), and `role` (matching the role id). The MCP
+package's own version is read at installation, not duplicated in this manifest.
+The role installer stages and builds an immutable snapshot in private storage,
+then registers only the selected role server for the selected harness.
+
+Copilot uses native `${COPILOT_HOME:-~/.copilot}/mcp-config.json`; Claude uses
+its user-scoped CLI registration and receives the configured server reference in
+its agent frontmatter. The role installer asks for its token locally with hidden
+input and stores it in a user-only credential file; a protected launcher supplies
+it to MCP. Tokens are never installer arguments, chat answers or configuration
+values. `--mcp-source`, `--mcp-ref`, and `--mcp-only` are separate from the skill
+source/recovery flags.
+
 `prompt.md` is the role's instruction: what it is for, how it works, and how it
 should load and follow its capability if it declares one. The installer adds
 nothing to it. It only replaces these placeholders with the installed paths:
 
-| Placeholder | Replaced with | Available when |
-| --- | --- | --- |
-| `{{ROLE_ID}}` | The role's `id` | always |
-| `{{SKILL_DIR}}` | The private directory of the declared capability | the role declares `skill` |
-| `{{HELPER}}` | The role's installed helper, which recovers or updates the capability and checks whether it is current | the role declares `skill` |
+| Placeholder     | Replaced with                                                                                          | Available when            |
+| --------------- | ------------------------------------------------------------------------------------------------------ | ------------------------- |
+| `{{ROLE_ID}}`   | The role's `id`                                                                                        | always                    |
+| `{{SKILL_DIR}}` | The private directory of the declared capability                                                       | the role declares `skill` |
+| `{{HELPER}}`    | The role's installed helper, which recovers or updates the capability and checks whether it is current | the role declares `skill` |
 
 `plan.md` holds the instructions for planning: what the role may and may not do
 while planning, and the plan it should return. On Copilot it becomes the role's

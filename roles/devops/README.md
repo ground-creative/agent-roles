@@ -15,10 +15,12 @@ python3 install.py --role devops --harness copilot
 python3 install.py --role devops --harness claude
 ```
 
-It declares one optional capability, `devops-rules` from
-[ground-creative/agent-skills](https://github.com/ground-creative/agent-skills),
-which holds the role's working procedures. Installing this role installs that
-directory and nothing else.
+It declares `devops-rules` from
+[ground-creative/agent-skills](https://github.com/ground-creative/agent-skills)
+and its role-scoped board MCP from the `dev` branch of
+[ground-creative/agent-board-mcp](https://github.com/ground-creative/agent-board-mcp).
+The installed role explains the hidden GitHub credential prompt before setup;
+only the approved update operation replaces its managed components later.
 
 ## The team and its board
 

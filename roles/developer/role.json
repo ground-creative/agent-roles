@@ -5,19 +5,61 @@
   "plan_name": "Developer-Plan",
   "description": "Implement, test, document and deliver repository changes through the project board. Use for coding, debugging, repository maintenance, pull requests and development board work.",
   "argument_hint": "What to build, fix or follow up — name the project or repository and the requested outcome",
+  "version": "1.0.0",
   "skill": {
     "source": "https://github.com/ground-creative/agent-skills",
     "path": "skills/dev-rules",
     "ref": "main"
   },
+  "mcp": {
+    "source": "https://github.com/ground-creative/agent-board-mcp",
+    "path": ".",
+    "ref": "dev",
+    "server": "agent-board-developer",
+    "role": "developer"
+  },
   "harnesses": {
     "copilot": {
-      "tools": ["read", "edit", "search", "execute", "web", "todo"],
-      "plan_tools": ["read", "search", "web", "vscode/askQuestions", "execute/getTerminalOutput", "execute/testFailure", "request_agent_handoff"],
+      "tools": [
+        "read",
+        "edit",
+        "search",
+        "execute",
+        "web",
+        "todo",
+        "agent-board-developer/*"
+      ],
+      "plan_tools": [
+        "read",
+        "search",
+        "web",
+        "vscode/askQuestions",
+        "execute/getTerminalOutput",
+        "execute/testFailure",
+        "request_agent_handoff",
+        "agent-board-developer/board_whoami",
+        "agent-board-developer/board_projects",
+        "agent-board-developer/board_triage",
+        "agent-board-developer/board_list",
+        "agent-board-developer/board_get_card",
+        "agent-board-developer/board_draft_read",
+        "agent-board-developer/board_notifications"
+      ],
       "planning": "separate-view"
     },
     "claude": {
-      "tools": ["Read", "Edit", "Write", "Grep", "Glob", "Bash", "WebFetch", "WebSearch", "TodoWrite"],
+      "tools": [
+        "Read",
+        "Edit",
+        "Write",
+        "Grep",
+        "Glob",
+        "Bash",
+        "WebFetch",
+        "WebSearch",
+        "TodoWrite",
+        "mcp__agent-board-developer__*"
+      ],
       "planning": "native-mode"
     }
   }

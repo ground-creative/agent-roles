@@ -27,9 +27,29 @@ installer also fetches that one configured directory from its source repository
 and keeps it private to the role. See [roles/README.md](roles/README.md) for the
 package format.
 
-## Install one role
+## Install one role from its repository URL
 
-No clone is needed. Download the installer once, then name one role and one harness:
+Ask your existing Copilot or Claude agent:
+
+```text
+Install the Developer role from https://github.com/ground-creative/agent-roles
+```
+
+The agent reads [INSTALL.md](INSTALL.md), validates the repository and requested
+role, checks prerequisites, drives the installer, and explains any required local
+action. You do not need to write shell commands, export environment variables or
+edit MCP JSON. For Developer, the agent helps you create a classic GitHub PAT and
+then opens a visible terminal where you paste it once at the hidden prompt.
+
+Read [INSTALL.md](INSTALL.md) before installing or changing the bootstrap process.
+It is the canonical operator/agent workflow and includes token creation and
+verification steps. The commands below are the agent's implementation reference,
+not instructions the Operator must construct.
+
+## Installer reference
+
+No clone is needed. The agent downloads the installer once, then selects one role
+and the current harness:
 
 ```bash
 curl -fL https://raw.githubusercontent.com/ground-creative/agent-roles/main/install.py -o /tmp/agent-role-install.py
@@ -77,28 +97,33 @@ this catalog nor a checkout. It fetches only the configured directory. What the
 capability's own procedures say, including any setup step, is the capability's
 business and is followed when it says so.
 
-### Keeping a capability current
+### Keeping an installed role current
 
-At the start of every session the role checks whether a newer version of its
-capability exists:
+At the start of every session the role checks whether newer components exist:
 
 ```bash
 python3 <private-bin>/<id>-install.py --update-check
 ```
 
-This makes one request to the capability's source and downloads nothing. It
-prints one of three results:
+For a role with MCP this reports role, skill, MCP and installer separately. It
+resolves remote source refs and downloads no component update. Each result is
+independent: `current`, `update available`, `unknown`, or an integrity `error`.
 
-| Result | What the role does |
-| --- | --- |
-| `current` | Nothing. It does not mention it. |
-| `unknown` | Carries on with the installed copy and notes the reason under **Unverified**. |
-| `update available` | Tells you in one line and asks whether to install the update. |
+When an update is available, the role names the component and asks for approval.
+If the Operator approves, the role runs the coordinated update for the current
+harness:
 
-The role never installs an update on its own. A newer capability can change how
-the role works, so that is your decision. If you say yes, the role runs its
-recovery command, which installs the latest version, and then reads the
-capability again.
+```bash
+python3 <private-bin>/<id>-install.py --update --harness copilot
+```
+
+This is not a fresh installation or a `--reset`. It updates the saved role,
+private skill, managed MCP runtime, current agent files and private helper as one
+operation, preserving credentials/configuration and restoring the previous
+components on failure. Afterwards, re-read the changed role/skill instructions.
+
+For the complete Developer role/skill/MCP installation and local token setup,
+see [Developer](roles/developer/README.md).
 
 ## Check, update and remove
 
@@ -121,6 +146,7 @@ By default, below `${XDG_DATA_HOME:-$HOME/.local/share}/agent-ops` (override wit
 ```text
 private-skills/<capability>/   one optional capability per role that declares one
 packages/<id>/                 the saved role package, used for recovery
+mcp/<id>/                     optional managed MCP runtime (source, dependencies, build)
 manifests/                    source, version and digests of what is installed
 bin/<id>-install.py            the role's recovery helper
 ```
@@ -145,10 +171,10 @@ real agent folders, boards, hosts or credentials.
 The roles currently in this repository. Install each on its own; see its README
 for what it does.
 
-| ID | Role | Optional capability |
-| --- | --- | --- |
-| `developer` | [Developer](roles/developer/README.md): writes the code | `dev-rules` |
-| `devops` | [Devops](roles/devops/README.md): ships and checks the work | `devops-rules` |
+| ID          | Role                                                        | Optional capability |
+| ----------- | ----------------------------------------------------------- | ------------------- |
+| `developer` | [Developer](roles/developer/README.md): writes the code     | `dev-rules`         |
+| `devops`    | [Devops](roles/devops/README.md): ships and checks the work | `devops-rules`      |
 
 These two roles form one team. They work from one GitHub Projects board, which
 both need. Devops sets that board up with its operator; the procedure is in the
