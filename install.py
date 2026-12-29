@@ -488,7 +488,9 @@ def ensure_mcp_credentials(role: dict, home: pathlib.Path) -> None:
     if paths["mcp_credential"].is_file() and not paths["mcp_credential"].is_symlink():
         assert_private_path(paths["mcp_credential"], 0o600)
     elif paths["mcp_credential"].exists() or paths["mcp_credential"].is_symlink():
-        raise InstallError(f"private credential must be a regular file: {paths['mcp_credential']}")
+        raise InstallError(
+            f"private credential must be a regular file: {paths['mcp_credential']}"
+        )
     launcher = paths["mcp_launcher"]
     if launcher.exists() or launcher.is_symlink():
         assert_private_path(launcher, 0o700)
@@ -1169,6 +1171,73 @@ def check_mcp(role: dict, home: pathlib.Path) -> dict:
         raise InstallError("managed MCP runtime differs from its manifest")
     check_mcp_launcher(role, home)
     return manifest
+
+
+def mcp_smoke_test(role: dict, harness: str, home: pathlib.Path) -> None:
+    """Start the registered MCP and require a protocol response and tool list."""
+    paths = role_paths(role, home)
+    if not paths["mcp_credential"].is_file():
+        raise InstallError("MCP credential is pending; startup was not verified")
+    config_home = home / ".copilot" if harness == "copilot" else home / ".claude"
+    config = config_home / "mcp-config.json"
+    if harness == "claude":
+        # Claude registration is inspected by its adapter; process environment is
+        # reconstructed from the manifest for the isolated protocol check.
+        entry = {"command": str(paths["mcp_launcher"]),
+                 "args": [process_executable("node"), str(paths["mcp"] / "build/index.js")],
+                 "env": {"AGENT_BOARD_ROLE": role["mcp"]["role"]}}
+    else:
+        entry = read_json(config).get("mcpServers", {}).get(role["mcp"]["server"])
+        if not isinstance(entry, dict):
+            raise InstallError(f"MCP registration is missing: {config}")
+    script = r'''const { spawn } = require("node:child_process");
+const entry = JSON.parse(process.argv[1]);
+const env = { PATH: process.env.PATH, HOME: process.env.HOME, ...entry.env };
+const child = spawn(entry.command, entry.args, { env, stdio: ["pipe", "pipe", "pipe"] });
+let stderr = "";
+child.stderr.on("data", chunk => { stderr += chunk.toString(); });
+child.on("error", error => { console.error(error.message); process.exit(1); });
+const timer = setTimeout(() => { console.error("MCP startup timed out"); child.kill(); process.exit(1); }, 15000);
+function send(message) { child.stdin.write(JSON.stringify(message) + "\n"); }
+let buffer = "";
+child.stdout.on("data", chunk => {
+  buffer += chunk.toString();
+  const lines = buffer.split("\n"); buffer = lines.pop();
+  for (const line of lines) {
+    if (!line.trim()) continue;
+    let message;
+    try { message = JSON.parse(line); } catch { continue; }
+    if (message.id === 1 && message.result) {
+      send({ jsonrpc: "2.0", method: "notifications/initialized" });
+      send({ jsonrpc: "2.0", id: 2, method: "tools/list", params: {} });
+    }
+    if (message.id === 2 && Array.isArray(message.result?.tools)) {
+      console.log(`MCP startup verified: ${message.result.tools.length} tools`);
+      clearTimeout(timer); child.kill(); process.exit(0);
+    }
+  }
+});
+child.on("close", code => {
+  clearTimeout(timer);
+  console.error(stderr.replace(/(?:gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)/g, "[redacted]"));
+  process.exit(code || 1);
+});
+send({ jsonrpc: "2.0", id: 1, method: "initialize", params: {
+  protocolVersion: "2025-06-18", capabilities: {},
+  clientInfo: { name: "agent-roles-installer-check", version: "1" }
+} });'''
+    env = dict(os.environ)
+    env["HOME"] = str(home)
+    if harness == "claude":
+        env["CLAUDE_CONFIG_DIR"] = str(home / ".claude")
+    result = subprocess.run(
+        [process_executable("node"), "-e", script, json.dumps(entry)],
+        env=env, capture_output=True, text=True, timeout=25,
+    )
+    if result.returncode != 0:
+        error = re.sub(r"(?:gh[pousr]_[A-Za-z0-9]+|github_pat_[A-Za-z0-9_]+)", "[redacted]", result.stderr.strip())
+        raise InstallError(f"MCP startup verification failed: {error or 'unknown process failure'}")
+    print(result.stdout.strip())
 
 
 def mcp_adapter(
@@ -2070,8 +2139,17 @@ def role_command(argv: list[str]) -> int:
     if args.uninstall and args.check:
         parser.error("--uninstall cannot be combined with --check")
     if args.credentials and any(
-        (args.check, args.reset, args.uninstall, args.force_uninstall, args.update,
-         args.update_check, args.skill_only, args.mcp_only, args.harness)
+        (
+            args.check,
+            args.reset,
+            args.uninstall,
+            args.force_uninstall,
+            args.update,
+            args.update_check,
+            args.skill_only,
+            args.mcp_only,
+            args.harness,
+        )
     ):
         parser.error("--credentials changes only the private credential; use it alone")
     if args.force_uninstall and not args.uninstall:
@@ -2105,10 +2183,11 @@ def role_command(argv: list[str]) -> int:
         and not args.mcp_only
         and not args.update_check
         and not args.credentials
+        and not args.check
         and not args.harness
     ):
         parser.error(
-            "--harness is required unless --skill-only or --update-check is used"
+            "--harness is required unless checking a saved role or recovering one component"
         )
     home = (args.home or pathlib.Path.home()).expanduser().resolve()
     try:
@@ -2121,7 +2200,10 @@ def role_command(argv: list[str]) -> int:
         if (
             not args.role
             and (
-                args.skill_only or args.mcp_only or args.update_check or args.update
+                args.skill_only
+                or args.mcp_only
+                or args.update_check
+                or args.update
                 or args.credentials
             )
             and helper_match
@@ -2130,10 +2212,15 @@ def role_command(argv: list[str]) -> int:
             saved = private_root(home) / "packages" / args.role
         elif not args.role and args.credentials:
             package_root = private_root(home) / "packages"
-            packages = sorted(
-                path for path in package_root.iterdir()
-                if path.is_dir() and (path / "role.json").is_file()
-            ) if package_root.is_dir() else []
+            packages = (
+                sorted(
+                    path
+                    for path in package_root.iterdir()
+                    if path.is_dir() and (path / "role.json").is_file()
+                )
+                if package_root.is_dir()
+                else []
+            )
             if len(packages) == 1:
                 args.role = packages[0].name
                 saved = packages[0]
@@ -2219,7 +2306,10 @@ def role_command(argv: list[str]) -> int:
                 installed = load_role_package(str(saved))
                 check_saved_package(installed, home)
                 role = installed
-            if role.get("mcp") and not role_paths(role, home)["mcp_credential"].is_file():
+            if (
+                role.get("mcp")
+                and not role_paths(role, home)["mcp_credential"].is_file()
+            ):
                 print(
                     f"credential: pending; run python3 {shlex.quote(str(role_paths(role, home)['bin']))} "
                     "--credentials in your own terminal"
@@ -2231,9 +2321,18 @@ def role_command(argv: list[str]) -> int:
                 if role.get("mcp"):
                     check_mcp(role, home)
                     mcp_adapter(role, args.harness, home, "check")
+                    mcp_smoke_test(role, args.harness, home)
+            elif saved and saved.is_dir():
+                for name in role["harnesses"]:
+                    if managed_agents(role, name, home):
+                        check_agents(role, name, home)
+                        if role.get("mcp"):
+                            check_mcp(role, home)
+                            mcp_adapter(role, name, home, "check")
+                            mcp_smoke_test(role, name, home)
             print(
                 f"ok role={role['id']}"
-                + (f" harness={args.harness}" if args.harness else " skill-only")
+                + (f" harness={args.harness}" if args.harness else "")
             )
             return 0
         if args.skill_only and not role.get("skill"):

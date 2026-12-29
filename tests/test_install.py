@@ -972,6 +972,47 @@ class InstallerTest(unittest.TestCase):
             "mcp__agent-board-developer__*", role["harnesses"]["claude"]["tools"]
         )
 
+    def test_mcp_smoke_test_requires_a_working_protocol_server(self) -> None:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/mcp-smoke", "developer"
+        )
+        config = json.loads((package / "role.json").read_text())
+        config["mcp"] = {
+            "source": str(self.source), "path": ".", "ref": "main",
+            "server": "agent-board-developer", "role": "developer",
+        }
+        (package / "role.json").write_text(json.dumps(config))
+        role = installer.load_role_package(str(package))
+        paths = installer.role_paths(role, self.home)
+        with mock.patch.object(installer.getpass, "getpass", return_value="synthetic-token"):
+            installer.configure_mcp_credential(role, self.home)
+            installer.ensure_mcp_credentials(role, self.home)
+        runtime = paths["mcp"] / "build"
+        runtime.mkdir(parents=True)
+        (runtime / "index.js").write_text(
+            'const readline = require("node:readline");\n'
+            'readline.createInterface({input:process.stdin}).on("line", line => {\n'
+            'const m=JSON.parse(line);\n'
+            'if(m.id===1) console.log(JSON.stringify({jsonrpc:"2.0",id:1,result:{protocolVersion:"2025-06-18",capabilities:{tools:{}},serverInfo:{name:"test",version:"1"}}}));\n'
+            'if(m.id===2) console.log(JSON.stringify({jsonrpc:"2.0",id:2,result:{tools:[{name:"test_tool"}]}}));\n'
+            '});\n'
+        )
+        entry = {
+            "type": "stdio", "command": str(paths["mcp_launcher"]),
+            "args": [installer.process_executable("node"), str(runtime / "index.js")],
+            "env": {"AGENT_BOARD_ROLE": "developer"},
+        }
+        config = self.home / ".copilot/mcp-config.json"
+        config.parent.mkdir(parents=True)
+        config.write_text(json.dumps({"mcpServers": {"agent-board-developer": entry}}))
+        with mock.patch("sys.stdout", new_callable=io.StringIO) as output:
+            installer.mcp_smoke_test(role, "copilot", self.home)
+        self.assertIn("MCP startup verified: 1 tools", output.getvalue())
+
+        (runtime / "index.js").write_text('process.stderr.write("server failed\\n"); process.exit(1);\n')
+        with self.assertRaisesRegex(installer.InstallError, "MCP startup verification failed"):
+            installer.mcp_smoke_test(role, "copilot", self.home)
+
     def test_first_mcp_install_creates_launcher_before_adapter_and_rolls_back_credentials(
         self,
     ) -> None:
@@ -1027,7 +1068,9 @@ class InstallerTest(unittest.TestCase):
         self.assertFalse(paths["mcp_credential"].exists())
         self.assertFalse(paths["mcp_launcher"].exists())
 
-    def test_install_never_prompts_and_credentials_command_writes_only_token(self) -> None:
+    def test_install_never_prompts_and_credentials_command_writes_only_token(
+        self,
+    ) -> None:
         package = role_package(
             pathlib.Path(self.temporary.name) / "packages/tty-developer", "developer"
         )
@@ -1043,7 +1086,9 @@ class InstallerTest(unittest.TestCase):
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
         shutil.copytree(package, paths["package"])
-        installer.secure_file(paths["bin"], pathlib.Path(installer.__file__).read_text())
+        installer.secure_file(
+            paths["bin"], pathlib.Path(installer.__file__).read_text()
+        )
         installer.secure_file(
             paths["package"] / "role.json", installer.package_payload(role)["role.json"]
         )
@@ -1062,10 +1107,12 @@ class InstallerTest(unittest.TestCase):
             installer.getpass, "getpass", return_value="synthetic-token"
         ) as prompt, mock.patch.object(
             installer, "install_mcp"
-        ) as mcp, mock.patch.object(installer, "install_agents") as agents:
-            result = installer.main([
-                "--role", "developer", "--credentials", "--home", str(self.home)
-            ])
+        ) as mcp, mock.patch.object(
+            installer, "install_agents"
+        ) as agents:
+            result = installer.main(
+                ["--role", "developer", "--credentials", "--home", str(self.home)]
+            )
         self.assertEqual(result, 0)
         prompt.assert_called_once()
         mcp.assert_not_called()
