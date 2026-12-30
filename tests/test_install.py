@@ -1588,12 +1588,16 @@ class InstallerTest(unittest.TestCase):
         command = (
             f"python3 {installer.role_paths(role, self.home)['bin']} --credentials"
         )
-        self.assertIn(f"AGENT: DO NOT run {command}", handoff)
-        self.assertIn("Tell the user to open a terminal themselves", handoff)
-        self.assertIn("https://github.com/settings/tokens", handoff)
-        self.assertIn("repo, project and read:org", handoff)
-        self.assertIn("Never ask for the token in chat", handoff)
-        self.assertNotIn("Credential pending: run python3", handoff)
+        normalized_handoff = " ".join(handoff.split())
+        self.assertIn("AGENT: DO NOT run this command", normalized_handoff)
+        self.assertIn("Copy the command exactly as written", normalized_handoff)
+        self.assertIn("Never use a relative path", normalized_handoff)
+        self.assertIn("Reply only with this, then stop", normalized_handoff)
+        self.assertIn("https://github.com/settings/tokens", normalized_handoff)
+        self.assertIn("repo, project and read:org", normalized_handoff)
+        self.assertIn("Never ask for the token in chat", normalized_handoff)
+        self.assertNotIn("Credential pending: run python3", normalized_handoff)
+        self.assertIn(f"```bash\n{command}\n```", handoff)
 
         launcher = installer.mcp_launcher_text(role, self.home)
         self.assertIn("the agent must not run it", launcher)
@@ -1605,6 +1609,10 @@ class InstallerTest(unittest.TestCase):
             self.assertIn("Never run `--credentials` yourself", prompt)
             self.assertIn("python3 {{HELPER}} --credentials", prompt)
             self.assertIn("Before installation", prompt)
+            normalized_whole = " ".join(prompt.split())
+            self.assertIn("Copy it verbatim", normalized_whole)
+            self.assertIn("never use a relative path", normalized_whole)
+            self.assertIn("Reply only with this", normalized_whole)
             self.assertIn("https://github.com/settings/tokens", prompt)
             normalized_prompt = " ".join(
                 prompt.replace("`", "").replace(",", "").split()

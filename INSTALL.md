@@ -60,10 +60,19 @@ harness in the request when it is not the current one: `for Copilot` or `for Cla
    `Credential pending`, **stop and give the Operator the handoff in your chat
    response**. Do not execute the following command, open a terminal for it, or
    repeat it through another tool. Tell the Operator to open a terminal themselves
-   and give them exactly this command, replacing `developer` with `devops` for that
-   role:
+   and give them this exact command in a code block. Copy it verbatim, including
+   the full absolute path; never use a relative path, never `cd`, and never shorten
+   it. Replace `developer` with `devops` for that role:
 
    ```bash
+   python3 ~/.local/share/agent-ops/bin/developer-install.py --credentials
+   ```
+
+   Reply only with this and stop:
+
+   ```text
+   Credential pending. Run this in your own terminal, then paste the token at the hidden prompt:
+
    python3 ~/.local/share/agent-ops/bin/developer-install.py --credentials
    ```
 

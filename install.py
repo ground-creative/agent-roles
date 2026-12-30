@@ -33,7 +33,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-VERSION = "0.4.2"
+VERSION = "0.4.3"
 DEFAULT_CATALOG = (
     "https://raw.githubusercontent.com/ground-creative/agent-roles/main/roles"
 )
@@ -443,12 +443,27 @@ def credential_scopes(role: dict) -> str:
 def credential_operator_handoff(role: dict, home: pathlib.Path) -> str:
     """Instructions for the agent to give the user, not a command to execute."""
     command = f"python3 {shlex.quote(str(role_paths(role, home)['bin']))} --credentials"
-    return f"""Credential pending: give this operator handoff to the user.
-AGENT: DO NOT run {command}. Do not open a terminal for it, and do not retry it in another terminal.
-Tell the user to create a limited-expiry classic GitHub PAT at https://github.com/settings/tokens
-with exactly {credential_scopes(role)}. Do not select admin:org or workflow.
-Tell the user to open a terminal themselves, run exactly this command, and paste the token at its hidden prompt:
+    return f"""Credential pending: give the user this exact command; the agent must not run it.
+
+AGENT: DO NOT run this command, open a terminal for it, or retry it elsewhere.
+Copy the command exactly as written, including the full absolute path. Never use a
+relative path, never cd, and never shorten it.
+
+To finish, the user must:
+1. Create a limited-expiry classic GitHub PAT at https://github.com/settings/tokens
+   with exactly {credential_scopes(role)}. Do not select admin:org or workflow.
+2. Open their own terminal and run:
 {command}
+3. Paste the token at the hidden prompt.
+
+Reply only with this, then stop:
+
+Credential pending. Run this in your own terminal, then paste the token at the hidden prompt:
+
+```bash
+{command}
+```
+
 Only after the user says it finished may the agent run --check. Never ask for the token in chat."""
 
 

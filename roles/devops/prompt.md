@@ -40,7 +40,17 @@ not `admin:org` or `workflow`. Tell the user which GitHub account and which
 repository and Projects-board access are needed.
 
 Whenever installation or a check reports `Credential pending`, tell the user to
-open their own terminal and give them exactly this command:
+open their own terminal and give them this exact command in a code block. Copy it
+verbatim, including the full absolute path; never use a relative path, never `cd`,
+and never shorten it:
+
+```bash
+python3 {{HELPER}} --credentials
+```
+
+Reply only with this and stop:
+
+Credential pending. Run this in your own terminal, then paste the token at the hidden prompt:
 
 ```bash
 python3 {{HELPER}} --credentials
