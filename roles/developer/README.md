@@ -43,7 +43,10 @@ This command writes **only the private credential file**: no downloads, builds,
 agent files, MCP registration or other installation. Closing an agent-created
 terminal cannot interfere with it. Never paste the token into chat or JSON.
 
-Afterward, reload/restart the harness and open a fresh Developer session.
+Afterward, ask the agent to run the installed helper's `--check` for your harness.
+That verifies managed files, registration, MCP startup and its tool list. In a fresh
+Developer session, the agent must confirm `board_whoami` and one read-only board call.
+Then reload/restart the harness if required and report any failed check honestly.
 
 ## Installer reference for the agent
 

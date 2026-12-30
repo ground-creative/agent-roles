@@ -70,9 +70,8 @@ class InstallerTest(unittest.TestCase):
             skill = self.source / "skills" / skill_name
             (skill / "references" / "languages").mkdir(parents=True)
             (skill / "SKILL.md").write_text(
-                f"---\nname: {skill_name}\ndescription: Test skill\nmetadata:\n  version: 1.0.0\n---\n# Test role\n[setup](references/setup.md)\n"
+                f"---\nname: {skill_name}\ndescription: Test skill\nmetadata:\n  version: 1.0.0\n---\n# Test role\n"
             )
-            (skill / "references" / "setup.md").write_text("# Setup\n")
             (skill / "references" / "languages" / "python.md").write_text("# Python\n")
         unrelated = self.source / "skills" / "web-access"
         unrelated.mkdir(parents=True)
@@ -169,7 +168,8 @@ class InstallerTest(unittest.TestCase):
 
     def test_devops_installs_only_devops_skill_and_copilot_planner(self) -> None:
         self.install()
-        self.assertTrue((self.paths["skill"] / "references/setup.md").is_file())
+        self.assertTrue((self.paths["skill"] / "SKILL.md").is_file())
+        self.assertFalse((self.paths["skill"] / "references/setup.md").exists())
         self.assertFalse(
             installer.role_paths(
                 installer.load_role_package(
@@ -1324,7 +1324,9 @@ class InstallerTest(unittest.TestCase):
             paths["package"] / "installation.json",
             json.dumps({"version": "1.0.0", "digest": installer.package_digest(role)}),
         )
-        installer.secure_file(paths["bin"], pathlib.Path(installer.__file__).read_text())
+        installer.secure_file(
+            paths["bin"], pathlib.Path(installer.__file__).read_text()
+        )
         installer.install_agents(role, "copilot", self.home, False)
         installer.ensure_mcp_credentials(role, self.home)
         return role, paths
@@ -1338,21 +1340,37 @@ class InstallerTest(unittest.TestCase):
         (paths["mcp"] / "scripts").mkdir()
         (paths["mcp"] / "scripts/install.mjs").write_text("// adapter")
         manifest = {
-            "format": 1, "role": role["id"], "mcp_role": role["mcp"]["role"],
-            "path": ".", "source": role["mcp"]["source"], "ref": "main",
-            "commit": "a" * 40, "version": "0.1.0",
+            "format": 1,
+            "role": role["id"],
+            "mcp_role": role["mcp"]["role"],
+            "path": ".",
+            "source": role["mcp"]["source"],
+            "ref": "main",
+            "commit": "a" * 40,
+            "version": "0.1.0",
             "entry": str(paths["mcp"] / "build/index.js"),
             "files": installer.runtime_files(paths["mcp"]),
         }
         installer.secure_file(paths["mcp_manifest"], json.dumps(manifest))
         paths["mcp_credential"].unlink(missing_ok=True)
 
-        with mock.patch.object(installer, "check_mcp", return_value=manifest), \
-             mock.patch.object(installer, "check_mcp_launcher"), \
-             mock.patch.object(installer, "mcp_adapter"), \
-             mock.patch.object(installer, "mcp_smoke_test") as smoke:
+        with mock.patch.object(
+            installer, "check_mcp", return_value=manifest
+        ), mock.patch.object(installer, "check_mcp_launcher"), mock.patch.object(
+            installer, "mcp_adapter"
+        ), mock.patch.object(
+            installer, "mcp_smoke_test"
+        ) as smoke:
             result = installer.main(
-                ["--role", role["id"], "--harness", "copilot", "--check", "--home", str(self.home)]
+                [
+                    "--role",
+                    role["id"],
+                    "--harness",
+                    "copilot",
+                    "--check",
+                    "--home",
+                    str(self.home),
+                ]
             )
         self.assertEqual(result, 0)
         smoke.assert_not_called()
@@ -1365,9 +1383,14 @@ class InstallerTest(unittest.TestCase):
         (paths["mcp"] / "scripts").mkdir()
         (paths["mcp"] / "scripts/install.mjs").write_text("// adapter")
         manifest = {
-            "format": 1, "role": role["id"], "mcp_role": role["mcp"]["role"],
-            "path": ".", "source": role["mcp"]["source"], "ref": "main",
-            "commit": "a" * 40, "version": "0.1.0",
+            "format": 1,
+            "role": role["id"],
+            "mcp_role": role["mcp"]["role"],
+            "path": ".",
+            "source": role["mcp"]["source"],
+            "ref": "main",
+            "commit": "a" * 40,
+            "version": "0.1.0",
             "entry": str(paths["mcp"] / "build/index.js"),
             "files": installer.runtime_files(paths["mcp"]),
         }
@@ -1375,16 +1398,25 @@ class InstallerTest(unittest.TestCase):
 
         # check fails (registration missing) -> install must be called to repair it.
         calls: list[str] = []
+
         def flaky(*a: object) -> None:
             calls.append(a[3])
             if a[3] == "check":
                 raise installer.InstallError("MCP registration is missing")
+
         package = pathlib.Path(self.temporary.name) / "packages" / role["id"]
-        with mock.patch.object(installer, "check_mcp", return_value=manifest), \
-             mock.patch.object(installer, "mcp_adapter", side_effect=flaky):
+        with mock.patch.object(
+            installer, "check_mcp", return_value=manifest
+        ), mock.patch.object(installer, "mcp_adapter", side_effect=flaky):
             result = installer.main(
-                ["--package", str(package), "--harness", "copilot",
-                 "--home", str(self.home)]
+                [
+                    "--package",
+                    str(package),
+                    "--harness",
+                    "copilot",
+                    "--home",
+                    str(self.home),
+                ]
             )
         self.assertEqual(result, 0)
         self.assertIn("install", calls)
@@ -1544,6 +1576,83 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("user-only private credential file", bootstrap)
         self.assertIn("--check", bootstrap)
         self.assertIn("board_whoami", bootstrap)
+        self.assertIn("**DevOps:** `repo`, `project`, `read:org`", bootstrap)
+        self.assertIn("protocol/tool-list startup test", bootstrap)
+        self.assertIn("one read-only board call", bootstrap)
+
+    def test_credential_handoff_instructs_user_and_prohibits_agent_execution(
+        self,
+    ) -> None:
+        role = installer.load_role_package(str(ROOT / "roles/developer"))
+        handoff = installer.credential_operator_handoff(role, self.home)
+        command = (
+            f"python3 {installer.role_paths(role, self.home)['bin']} --credentials"
+        )
+        self.assertIn(f"AGENT: DO NOT run {command}", handoff)
+        self.assertIn("Tell the user to open a terminal themselves", handoff)
+        self.assertIn("https://github.com/settings/tokens", handoff)
+        self.assertIn("repo, project and read:org", handoff)
+        self.assertIn("Never ask for the token in chat", handoff)
+        self.assertNotIn("Credential pending: run python3", handoff)
+
+        launcher = installer.mcp_launcher_text(role, self.home)
+        self.assertIn("the agent must not run it", launcher)
+        self.assertNotIn("run the Developer installer again", launcher)
+
+        for name in ("developer", "devops"):
+            role = installer.load_role_package(str(ROOT / "roles" / name))
+            prompt = role["prompt"]
+            self.assertIn("Never run `--credentials` yourself", prompt)
+            self.assertIn("python3 {{HELPER}} --credentials", prompt)
+            self.assertIn("Before installation", prompt)
+            self.assertIn("https://github.com/settings/tokens", prompt)
+            normalized_prompt = " ".join(
+                prompt.replace("`", "").replace(",", "").split()
+            )
+            expected_scopes = installer.credential_scopes(role).replace(",", "")
+            self.assertIn(expected_scopes, normalized_prompt)
+            self.assertNotIn("setup.md", prompt)
+            guide = (ROOT / "roles" / name / "README.md").read_text()
+            normalized_guide = " ".join(guide.replace("`", "").replace(",", "").split())
+            self.assertIn(expected_scopes, normalized_guide)
+            self.assertIn("one read-only board call", guide)
+
+        devops = installer.load_role_package(str(ROOT / "roles/devops"))
+        devops_handoff = installer.credential_operator_handoff(devops, self.home)
+        self.assertIn("repo, project and read:org", devops_handoff)
+        self.assertIn("devops-install.py --credentials", devops_handoff)
+
+    def test_check_prints_the_same_credential_user_handoff(self) -> None:
+        role, paths = self._mcp_role_fixture("pending-handoff")
+        installer.secure_file(
+            paths["mcp_manifest"],
+            json.dumps({"role": role["id"], "files": {}}),
+        )
+        paths["mcp_credential"].unlink(missing_ok=True)
+        with mock.patch.object(
+            installer, "check_mcp", return_value={}
+        ), mock.patch.object(installer, "mcp_adapter"), mock.patch.object(
+            installer, "mcp_smoke_test"
+        ) as smoke, mock.patch(
+            "sys.stdout", new=io.StringIO()
+        ) as output:
+            result = installer.main(
+                [
+                    "--role",
+                    role["id"],
+                    "--harness",
+                    "copilot",
+                    "--check",
+                    "--home",
+                    str(self.home),
+                ]
+            )
+        self.assertEqual(result, 0)
+        smoke.assert_not_called()
+        self.assertIn(
+            installer.credential_operator_handoff(role, self.home), output.getvalue()
+        )
+        self.assertIn("AGENT: DO NOT run", output.getvalue())
 
     def test_actual_developer_role_exposes_mcp_for_both_harnesses(self) -> None:
         role = installer.load_role_package(str(ROOT / "roles/developer"))

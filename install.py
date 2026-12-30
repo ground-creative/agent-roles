@@ -33,7 +33,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-VERSION = "0.4.0"
+VERSION = "0.4.2"
 DEFAULT_CATALOG = (
     "https://raw.githubusercontent.com/ground-creative/agent-roles/main/roles"
 )
@@ -385,7 +385,7 @@ def validate_skill(skill: pathlib.Path, expected_name: str) -> dict[str, object]
                 ("http:", "https:", "mailto:", "#", "/")
             ):
                 continue
-            # Skill-root paths (references/setup.md) are common in nested
+            # Skill-root paths (references/example.md) are common in nested
             # documents; other relative links start at their document's folder.
             origin = (
                 skill
@@ -428,9 +428,28 @@ if IFS= read -r GITHUB_TOKEN < {credential} || [ -n "${{GITHUB_TOKEN:-}}" ]; the
         exec "$@"
     fi
 fi
-printf '%s\\n' 'Missing or empty GitHub credential; run the Developer installer again' >&2
+printf '%s\\n' 'GitHub credential missing. Ask the operator to run the installed role helper with --credentials in their own terminal; the agent must not run it.' >&2
 exit 1
 """
+
+
+def credential_scopes(role: dict) -> str:
+    """Return the documented least-privilege scopes for this role."""
+    if role["id"] == "devops":
+        return "repo, project and read:org"
+    return "repo, project and read:org"
+
+
+def credential_operator_handoff(role: dict, home: pathlib.Path) -> str:
+    """Instructions for the agent to give the user, not a command to execute."""
+    command = f"python3 {shlex.quote(str(role_paths(role, home)['bin']))} --credentials"
+    return f"""Credential pending: give this operator handoff to the user.
+AGENT: DO NOT run {command}. Do not open a terminal for it, and do not retry it in another terminal.
+Tell the user to create a limited-expiry classic GitHub PAT at https://github.com/settings/tokens
+with exactly {credential_scopes(role)}. Do not select admin:org or workflow.
+Tell the user to open a terminal themselves, run exactly this command, and paste the token at its hidden prompt:
+{command}
+Only after the user says it finished may the agent run --check. Never ask for the token in chat."""
 
 
 def assert_private_path(path: pathlib.Path, mode: int) -> None:
@@ -474,11 +493,11 @@ def configure_mcp_credential(role: dict, home: pathlib.Path) -> None:
             "a GitHub credential already exists; revoke/delete it locally before adding a replacement"
         )
     print(
-        "Paste a limited-expiry classic GitHub PAT with repo, project and read:org. "
+        f"Paste a limited-expiry classic GitHub PAT with {credential_scopes(role)}. "
         "Typing is hidden. This command changes no installed components.",
         flush=True,
     )
-    write_private_credential(paths, getpass.getpass("Developer GitHub token: "))
+    write_private_credential(paths, getpass.getpass(f"{role['name']} GitHub token: "))
     print("GitHub credential saved privately; its value was not displayed.")
 
 
@@ -515,10 +534,7 @@ def ensure_mcp_credentials(role: dict, home: pathlib.Path) -> None:
     if paths["mcp_credential"].is_file():
         print(f"GitHub credential is configured privately for {role['id']}.")
     else:
-        print(
-            f"Credential pending: run python3 {shlex.quote(str(paths['bin']))} --credentials "
-            "in your own terminal. No other components will be installed."
-        )
+        print(credential_operator_handoff(role, home))
 
 
 def check_mcp_launcher(role: dict, home: pathlib.Path) -> None:
@@ -1759,7 +1775,9 @@ def uninstall_agents(
                 f"modified or missing managed agent retained: {path} (use --force-uninstall to remove it)"
             )
     for path in owned:
-        path.unlink()
+        # --force-uninstall must also clear a manifest entry whose file is
+        # already gone instead of failing on a missing file.
+        path.unlink(missing_ok=True)
     agent_manifest_path(role, harness, home).unlink(missing_ok=True)
 
 
@@ -1920,7 +1938,7 @@ def build_role_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--credentials",
         action="store_true",
-        help="operator only: write/replace the private GitHub credential; install nothing",
+        help="user only: show the hidden token prompt; never run through an agent",
     )
     parser.add_argument(
         "--skill-only",
@@ -2405,10 +2423,7 @@ def role_command(argv: list[str]) -> int:
                 and not role_paths(role, home)["mcp_credential"].is_file()
             )
             if credential_pending:
-                print(
-                    f"credential: pending; run python3 {shlex.quote(str(role_paths(role, home)['bin']))} "
-                    "--credentials in your own terminal"
-                )
+                print(credential_operator_handoff(role, home))
             if role.get("skill"):
                 check_private_skill(role, home)
             if args.harness:

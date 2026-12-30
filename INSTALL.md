@@ -49,12 +49,19 @@ harness in the request when it is not the current one: `for Copilot` or `for Cla
    a local checkout, use its local installer/source paths instead of replacing them
    with a remote installation.
 
-5. **Install without credentials, then give one Operator command.**
-   For Developer, read [the Developer guide](roles/developer/README.md). Run the
-   installer normally; it never asks for a token and installs all role, skill,
-   MCP, launcher and registration components. When it reports `Credential pending`,
-   give the Operator exactly this command to run in a terminal they open and
-   control themselves:
+5. **Explain token creation before installation, then hand off one command.**
+   Read the selected role's guide: [Developer](roles/developer/README.md) or
+   [DevOps](roles/devops/README.md). Before starting installation, give the Operator
+   the token-creation steps below: the GitHub account, classic token page, limited
+   expiry, that role's exact scopes, and required repository and Projects-board access.
+
+   Run the component installer normally; it never asks for a token and installs
+   all role, skill, MCP, launcher and registration components. When it reports
+   `Credential pending`, **stop and give the Operator the handoff in your chat
+   response**. Do not execute the following command, open a terminal for it, or
+   repeat it through another tool. Tell the Operator to open a terminal themselves
+   and give them exactly this command, replacing `developer` with `devops` for that
+   role:
 
    ```bash
    python3 ~/.local/share/agent-ops/bin/developer-install.py --credentials
@@ -64,15 +71,16 @@ harness in the request when it is not the current one: `for Copilot` or `for Cla
    builds nothing, installs no other component, and does not change the agent
    configuration. The Operator pastes the token at its hidden prompt and presses
    Enter. Never open or guess a terminal, request a token in chat/forms/command
-   arguments, or ask for an environment-variable export.
+   arguments, or ask for an environment-variable export. Wait for the Operator to
+   say the command finished before verifying it.
 
 6. **Finish and verify.**
-   Run `--check`. A missing credential is reported as `credential: pending`, not
-   as a successful live setup. Once the Operator has run the credential command,
-   run `--check` again and read-only `--update-check`. Report installed versions
-   and ask the Operator to reload/restart the harness and open a fresh Developer
-   session. Verify `board_whoami` and one read-only board call when credentials
-   and project declarations are available. Never write a board to test setup.
+   After the Operator confirms credential setup, run the installed helper's `--check`
+   for the selected harness. This validates installed files and performs the MCP
+   protocol/tool-list startup test. Then run read-only `--update-check`. Report
+   installed versions and ask the Operator to reload/restart the harness and open
+   a fresh role session. Verify `board_whoami` and one read-only board call when
+   project declarations are available. Never write a board to test setup.
 7. **Recover or stop honestly.**
    A missing prerequisite, unauthorized source, changed managed file, invalid token,
    missing permission or failed check is a blocker. Name the exact redacted error and
@@ -84,14 +92,16 @@ harness in the request when it is not the current one: `for Copilot` or `for Cla
 The agent should guide the Operator through this, not delegate unexplained technical
 choices to them:
 
-1. Sign in to GitHub using the account the role will use. A dedicated Developer
-   account is preferable to sharing a personal account's broad credentials.
+1. Sign in to GitHub using the account the selected role will use. A dedicated
+   role account is preferable to sharing a personal account's broad credentials.
 2. Open **Settings → Developer settings → Personal access tokens → Tokens (classic)**,
    or [GitHub's classic-token page](https://github.com/settings/tokens).
 3. Choose **Generate new token → Generate new token (classic)**.
 4. Name it clearly, for example `Developer board access`, and choose a limited expiry.
-5. Select exactly `repo`, `project`, and `read:org`. Do not select `admin:org` or
-   `workflow` for this MCP server.
+5. Select exactly the selected role's scopes:
+   - **Developer:** `repo`, `project`, `read:org`.
+   - **DevOps:** `repo`, `project`, `read:org`.
+     Do not select `admin:org` or `workflow` for either MCP server.
 6. Create the token. Keep it on that page until the installer's local prompt asks
    for it. Paste it only there, then close the token page.
 7. Ensure the account has access to the required repositories and the organization

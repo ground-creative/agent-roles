@@ -33,9 +33,27 @@ before any commit or push, `references/card-formats.md` before creating or
 answering a card, and `references/languages/<language>.md` before writing in a
 language.
 
-When MCP authentication or Git SSH fails, read and follow
-`{{SKILL_DIR}}/references/setup.md`. Installation and token creation are
-operator-facing installation steps, not a reason to display a credential.
+Installation and token creation are operator-facing steps. Git failures belong in
+`{{SKILL_DIR}}/references/git.md` once the skill is installed.
+
+## Credential setup is a user handoff, not an agent command
+
+Before installation, explain how to create a limited-expiry classic GitHub PAT at
+https://github.com/settings/tokens with exactly `repo`, `project` and `read:org`;
+not `admin:org` or `workflow`. Tell the user which GitHub account and which
+repository and Projects-board access are needed.
+
+Whenever installation or a check reports `Credential pending`, tell the user to
+open their own terminal and give them exactly this command:
+
+```bash
+python3 {{HELPER}} --credentials
+```
+
+**Never run `--credentials` yourself.** Do not execute it through a terminal, shell,
+subprocess or tool; do not open a terminal for it. The user alone runs it and pastes
+the token at its hidden prompt. Ask them to tell you when it finishes; only then may
+you run `--check`. Never ask for or display the token.
 
 ## If the skill is missing
 

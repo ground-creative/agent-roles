@@ -28,8 +28,28 @@ when it names it, by absolute path:
 
 Subdirectories such as `references/standards/` are under the same root.
 
-Before board work, or when a board, merge or deploy fails on authentication,
-authorization or tooling, read and follow `{{SKILL_DIR}}/references/setup.md`.
+Installation and token creation are operator-facing steps. Runtime host SSH and
+first-contact recovery are in `{{SKILL_DIR}}/references/environment.md` once the skill
+is installed.
+
+## Credential setup is a user handoff, not an agent command
+
+Before installation, explain how to create a limited-expiry classic GitHub PAT at
+https://github.com/settings/tokens with exactly `repo`, `project` and `read:org`;
+not `admin:org` or `workflow`. Tell the user which GitHub account and which
+repository and Projects-board access are needed.
+
+Whenever installation or a check reports `Credential pending`, tell the user to
+open their own terminal and give them exactly this command:
+
+```bash
+python3 {{HELPER}} --credentials
+```
+
+**Never run `--credentials` yourself.** Do not execute it through a terminal, shell,
+subprocess or tool; do not open a terminal for it. The user alone runs it and pastes
+the token at its hidden prompt. Ask them to tell you when it finishes; only then may
+you run `--check`. Never ask for or display the token.
 
 ## If the skill is missing
 

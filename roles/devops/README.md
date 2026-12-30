@@ -19,8 +19,33 @@ It declares `devops-rules` from
 [ground-creative/agent-skills](https://github.com/ground-creative/agent-skills)
 and its role-scoped board MCP from the `dev` branch of
 [ground-creative/agent-board-mcp](https://github.com/ground-creative/agent-board-mcp).
-The installed role explains the hidden GitHub credential prompt before setup;
-only the approved update operation replaces its managed components later.
+
+## Store your GitHub token yourself
+
+Before installing, the agent must explain this token procedure and the account access
+required. Create a limited-expiry classic GitHub token:
+
+1. Sign in to GitHub with the account DevOps will use.
+2. Open [GitHub's classic-token page](https://github.com/settings/tokens).
+3. Choose **Generate new token → Generate new token (classic)**.
+4. Select exactly `repo`, `project`, and `read:org`. Do not select `admin:org` or
+   `workflow`.
+5. Make sure the account has access to the required repositories and Projects board.
+
+When installation reports `Credential pending`, the agent must not run the credential
+command or open a terminal for it. Open your own terminal and run:
+
+```bash
+python3 ~/.local/share/agent-ops/bin/devops-install.py --credentials
+```
+
+Paste the token at `Devops GitHub token:` and press Enter. Typing is hidden. This
+writes only the private credential file. Never paste the token into chat or JSON.
+
+Afterward, ask the agent to run the installed helper's `--check` for your harness.
+That verifies managed files, registration, MCP startup and its tool list. In a fresh
+DevOps session, the agent must confirm `board_whoami` and one read-only board call.
+Then reload/restart the harness if required and report any failed check honestly.
 
 ## The team and its board
 
