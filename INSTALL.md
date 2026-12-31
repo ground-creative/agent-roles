@@ -26,8 +26,9 @@ harness in the request when it is not the current one: `for Copilot` or `for Cla
    installed. Ask for approval before machine changes, downloads or replacement of
    an existing installation. Do not install another role as a side effect.
 3. **Check prerequisites and existing ownership.**
-   Verify Python 3.10+, the selected harness, and network access. For Developer,
-   also verify Node 22.12+ and npm; Claude requires its `claude` CLI. Check existing
+   Verify Python 3.10+, the selected harness, and network access. For a role that
+   declares an MCP server (Developer and Devops), also verify Node 22.12+ and npm;
+   Claude requires its `claude` CLI. Check existing
    managed files and report conflicts. Never overwrite modified files, remove a
    sibling role, or use a destructive reset merely to make an error disappear.
 4. **Bootstrap the installer safely.**

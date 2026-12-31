@@ -38,8 +38,9 @@ Install the Developer role from https://github.com/ground-creative/agent-roles
 The agent reads [INSTALL.md](INSTALL.md), validates the repository and requested
 role, checks prerequisites, drives the installer, and explains any required local
 action. You do not need to write shell commands, export environment variables or
-edit MCP JSON. For Developer, installation creates all components without a token
-and then gives you one `--credentials` command to run in your own terminal. That
+edit MCP JSON. For a role with an MCP server (Developer or Devops), installation
+creates all components without a token and then gives you one `--credentials`
+command to run in your own terminal. That
 command stores your classic GitHub PAT privately and installs nothing else.
 
 Read [INSTALL.md](INSTALL.md) before installing or changing the bootstrap process.
@@ -123,8 +124,9 @@ private skill, managed MCP runtime, current agent files and private helper as on
 operation, preserving credentials/configuration and restoring the previous
 components on failure. Afterwards, re-read the changed role/skill instructions.
 
-For the complete Developer role/skill/MCP installation and local token setup,
-see [Developer](roles/developer/README.md).
+For the complete Developer or Devops role/skill/MCP installation and local token
+setup, see [Developer](roles/developer/README.md) or
+[Devops](roles/devops/README.md).
 
 ## Check, update and remove
 

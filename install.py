@@ -33,7 +33,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-VERSION = "0.4.3"
+VERSION = "0.4.4"
 DEFAULT_CATALOG = (
     "https://raw.githubusercontent.com/ground-creative/agent-roles/main/roles"
 )
