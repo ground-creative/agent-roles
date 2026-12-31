@@ -33,7 +33,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-VERSION = "0.4.5"
+VERSION = "0.4.6"
 DEFAULT_CATALOG = (
     "https://raw.githubusercontent.com/ground-creative/agent-roles/main/roles"
 )
@@ -461,26 +461,29 @@ def credential_scopes(role: dict) -> str:
 def credential_operator_handoff(role: dict, home: pathlib.Path) -> str:
     """Instructions for the agent to give the user, not a command to execute."""
     command = f"python3 {shlex.quote(str(role_paths(role, home)['bin']))} --credentials"
-    return f"""Credential pending: give the user this exact command; the agent must not run it.
+    return f"""Credential pending: relay this handoff verbatim; the agent must not run the command.
 
 AGENT: DO NOT run this command, open a terminal for it, or retry it elsewhere.
-Copy the command exactly as written, including the full absolute path. Never use a
-relative path, never cd, and never shorten it.
-
-To finish, the user must:
-1. Create a limited-expiry classic GitHub PAT at https://github.com/settings/tokens
-   with exactly {credential_scopes(role)}. Do not select admin:org or workflow.
-2. Open their own terminal and run:
-{command}
-3. Paste the token at the hidden prompt.
+Copy the handoff exactly as written, including the full absolute path and the
+token-creation steps. Never use a relative path, never cd, never shorten it, and
+never send only the command without the steps above it.
 
 Reply only with this, then stop:
 
-Credential pending. Run this in your own terminal, then paste the token at the hidden prompt:
+Credential pending. Do not paste the token into chat. Create the token first, then run the command in your own terminal and paste it at the hidden prompt:
+
+1. Sign in to GitHub with the account {role['name']} will use.
+2. Open https://github.com/settings/tokens (Settings -> Developer settings -> Personal access tokens -> Tokens (classic)).
+3. Choose Generate new token -> Generate new token (classic), name it, and choose a limited expiry.
+4. Select exactly {credential_scopes(role)}. Do not select admin:org or workflow.
+5. Make sure the account has access to the required repositories and the organization Projects board.
+6. Keep the token page open, open your own terminal, and run:
 
 ```bash
 {command}
 ```
+
+Paste the token at the `{role['name']} GitHub token:` hidden prompt and press Enter.
 
 Only after the user says it finished may the agent run --check. Never ask for the token in chat."""
 

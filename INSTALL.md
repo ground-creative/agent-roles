@@ -50,34 +50,24 @@ harness in the request when it is not the current one: `for Copilot` or `for Cla
    a local checkout, use its local installer/source paths instead of replacing them
    with a remote installation.
 
-5. **Explain token creation before installation, then hand off one command.**
+5. **Hand off credential setup.**
    Read the selected role's guide: [Developer](roles/developer/README.md) or
-   [DevOps](roles/devops/README.md). Before starting installation, give the Operator
-   the token-creation steps below: the GitHub account, classic token page, limited
-   expiry, that role's exact scopes, and required repository and Projects-board access.
-
-   Run the component installer normally; it never asks for a token and installs
-   all role, skill, MCP, launcher and registration components. When it reports
-   `Credential pending`, **stop and give the Operator the handoff in your chat
-   response**. Do not execute the following command, open a terminal for it, or
-   repeat it through another tool. Tell the Operator to open a terminal themselves
-   and give them this exact command in a code block. Copy it verbatim, including
-   the full absolute path; never use a relative path, never `cd`, and never shorten
-   it. Replace `developer` with `devops` for that role:
+   [DevOps](roles/devops/README.md). Run the component installer normally; it
+   never asks for a token and installs all role, skill, MCP, launcher and
+   registration components. When it reports `Credential pending`, **stop and relay the handoff in
+   your chat response verbatim**. The handoff already contains the token-creation
+   steps, the scopes, the account and access requirements, and the exact command.
+   Do not execute the command, open a terminal for it, or repeat it through another
+   tool. Never shorten the handoff to only the command. Tell the Operator to open a
+   terminal themselves and give them the command in a code block, copied verbatim
+   with the full absolute path; never use a relative path, never `cd`, and never
+   shorten it. Replace `developer` with `devops` for that role:
 
    ```bash
    python3 ~/.local/share/agent-ops/bin/developer-install.py --credentials
    ```
 
-   Reply only with this and stop:
-
-   ```text
-   Credential pending. Run this in your own terminal, then paste the token at the hidden prompt:
-
-   python3 ~/.local/share/agent-ops/bin/developer-install.py --credentials
-   ```
-
-   That command writes only the private credential file. It downloads nothing,
+   That command writes only the private credential file: it downloads nothing,
    builds nothing, installs no other component, and does not change the agent
    configuration. The Operator pastes the token at its hidden prompt and presses
    Enter. Never open or guess a terminal, request a token in chat/forms/command

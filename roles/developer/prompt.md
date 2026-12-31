@@ -38,27 +38,23 @@ Installation and token creation are operator-facing steps. Git failures belong i
 
 ## Credential setup is a user handoff, not an agent command
 
-Before installation, explain how to create a limited-expiry classic GitHub PAT at
+Installation never asks for a token. When installation or a check reports
+`Credential pending`, relay the handoff exactly as written: it already contains the
+token-creation steps, the scopes, and the exact command. Never shorten it to only
+the command.
+
+The user creates a limited-expiry classic GitHub PAT at
 https://github.com/settings/tokens with exactly `repo`, `project` and `read:org`;
-not `admin:org` or `workflow`. Tell the user which GitHub account and which
-repository and Projects-board access are needed.
-
-Whenever installation or a check reports `Credential pending`, tell the user to
-open their own terminal and give them this exact command in a code block. Copy it
-verbatim, including the full absolute path; never use a relative path, never `cd`,
-and never shorten it:
+not `admin:org` or `workflow`. Tell them which GitHub account and which repository
+and Projects-board access are needed. They then open their own terminal and run the
+exact command from the handoff:
 
 ```bash
 python3 {{HELPER}} --credentials
 ```
 
-Reply only with this and stop:
-
-Credential pending. Run this in your own terminal, then paste the token at the hidden prompt:
-
-```bash
-python3 {{HELPER}} --credentials
-```
+Copy it verbatim, including the full absolute path; never use a relative path,
+never `cd`, and never shorten it.
 
 **Never run `--credentials` yourself.** Do not execute it through a terminal, shell,
 subprocess or tool; do not open a terminal for it. The user alone runs it and pastes

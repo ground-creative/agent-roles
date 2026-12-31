@@ -22,8 +22,9 @@ and its role-scoped board MCP from the `dev` branch of
 
 ## Store your GitHub token yourself
 
-Before installing, the agent must explain this token procedure and the account access
-required. Create a limited-expiry classic GitHub token:
+The installer never asks for a token. When it reports `Credential pending`, the
+agent relays the handoff, which includes the token steps below and the exact
+command. Create a limited-expiry classic GitHub token:
 
 1. Sign in to GitHub with the account DevOps will use.
 2. Open [GitHub's classic-token page](https://github.com/settings/tokens).

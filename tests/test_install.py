@@ -1660,7 +1660,7 @@ class InstallerTest(unittest.TestCase):
         )
         normalized_handoff = " ".join(handoff.split())
         self.assertIn("AGENT: DO NOT run this command", normalized_handoff)
-        self.assertIn("Copy the command exactly as written", normalized_handoff)
+        self.assertIn("Copy the handoff exactly as written", normalized_handoff)
         self.assertIn("Never use a relative path", normalized_handoff)
         self.assertIn("Reply only with this, then stop", normalized_handoff)
         self.assertIn("https://github.com/settings/tokens", normalized_handoff)
@@ -1668,6 +1668,11 @@ class InstallerTest(unittest.TestCase):
         self.assertIn("Never ask for the token in chat", normalized_handoff)
         self.assertNotIn("Credential pending: run python3", normalized_handoff)
         self.assertIn(f"```bash\n{command}\n```", handoff)
+        reply = handoff.split("Reply only with this, then stop:", 1)[1]
+        self.assertIn("https://github.com/settings/tokens", reply)
+        self.assertIn("Generate new token", reply)
+        self.assertIn("repo, project and read:org", reply)
+        self.assertIn(f"```bash\n{command}\n```", reply)
 
         launcher = installer.mcp_launcher_text(role, self.home)
         self.assertIn("the agent must not run it", launcher)
@@ -1678,11 +1683,11 @@ class InstallerTest(unittest.TestCase):
             prompt = role["prompt"]
             self.assertIn("Never run `--credentials` yourself", prompt)
             self.assertIn("python3 {{HELPER}} --credentials", prompt)
-            self.assertIn("Before installation", prompt)
+            self.assertIn("relay the handoff exactly as written", prompt)
+            self.assertNotIn("Before installation", prompt)
             normalized_whole = " ".join(prompt.split())
             self.assertIn("Copy it verbatim", normalized_whole)
             self.assertIn("never use a relative path", normalized_whole)
-            self.assertIn("Reply only with this", normalized_whole)
             self.assertIn("https://github.com/settings/tokens", prompt)
             normalized_prompt = " ".join(
                 prompt.replace("`", "").replace(",", "").split()
