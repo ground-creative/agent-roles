@@ -1,9 +1,26 @@
 # Agent Roles
 
-A generic installer for portable agent roles, plus a catalog of role packages.
-Each role is an **independent package**: install one by ID, and nothing else is
-installed or implied. Roles in this catalog are examples of the model, not the
-reason the repository exists.
+A generic installer for portable agent roles, plus the catalog of the roles we
+build. Each role is an **independent package**: install one by ID, and nothing
+else is installed or implied. The catalog is the reason this repository exists
+and it grows freely — adding a role never changes the installer.
+
+## Catalog
+
+The roles in this repository. The catalog grows as new roles are created; install
+each on its own and see its README for what it does.
+
+| ID          | Role                                                        | Optional capability |
+| ----------- | ----------------------------------------------------------- | ------------------- |
+| `developer` | [Developer](roles/developer/README.md): writes the code     | `dev-rules`         |
+| `devops`    | [Devops](roles/devops/README.md): ships and checks the work | `devops-rules`      |
+
+These two roles form one team. They work from one GitHub Projects board, which
+both need. Devops sets that board up with its operator; the procedure is in the
+[Devops README](roles/devops/README.md).
+
+To add a role, create `roles/<id>/` and add one line to `roles/index.json`. The
+installer does not change.
 
 ## What a role is
 
@@ -168,23 +185,6 @@ python3 -m compileall -q install.py tests
 
 Tests build temporary role packages, skill sources and homes; they never touch
 real agent folders, boards, hosts or credentials.
-
-## Catalog
-
-The roles currently in this repository. Install each on its own; see its README
-for what it does.
-
-| ID          | Role                                                        | Optional capability |
-| ----------- | ----------------------------------------------------------- | ------------------- |
-| `developer` | [Developer](roles/developer/README.md): writes the code     | `dev-rules`         |
-| `devops`    | [Devops](roles/devops/README.md): ships and checks the work | `devops-rules`      |
-
-These two roles form one team. They work from one GitHub Projects board, which
-both need. Devops sets that board up with its operator; the procedure is in the
-[Devops README](roles/devops/README.md).
-
-To add a role, create `roles/<id>/` and add one line to `roles/index.json`. The
-installer does not change.
 
 ## License
 
