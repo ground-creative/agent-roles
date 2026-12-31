@@ -42,7 +42,15 @@
         "vscode/askQuestions",
         "execute/getTerminalOutput",
         "execute/testFailure",
-        "request_agent_handoff"
+        "request_agent_handoff",
+        "agent-board-devops/board_whoami",
+        "agent-board-devops/board_projects",
+        "agent-board-devops/board_triage",
+        "agent-board-devops/board_list",
+        "agent-board-devops/board_get_card",
+        "agent-board-devops/board_draft_read",
+        "agent-board-devops/devops_read_scratchpad",
+        "agent-board-devops/devops_env_read"
       ],
       "planning": "separate-view"
     },

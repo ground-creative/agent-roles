@@ -33,7 +33,7 @@ import urllib.error
 import urllib.request
 import zipfile
 
-VERSION = "0.4.4"
+VERSION = "0.4.5"
 DEFAULT_CATALOG = (
     "https://raw.githubusercontent.com/ground-creative/agent-roles/main/roles"
 )
@@ -181,6 +181,24 @@ def validate_role(role: dict) -> None:
             raise InstallError(
                 "the agent-board package must be the MCP repository root"
             )
+        copilot = harnesses.get("copilot")
+        if isinstance(copilot, dict):
+            tool_lists = [("tools", copilot["tools"])]
+            if copilot.get("planning") == "separate-view":
+                plan_tools = copilot.get("plan_tools")
+                tool_lists.append(
+                    ("plan_tools", plan_tools if isinstance(plan_tools, list) else [])
+                )
+            for field, tools in tool_lists:
+                if not any(
+                    isinstance(tool, str)
+                    and (tool == mcp["server"] or tool.startswith(mcp["server"] + "/"))
+                    for tool in tools
+                ):
+                    raise InstallError(
+                        f"role {role['id']} declares mcp server {mcp['server']} "
+                        f"but copilot {field} does not reference it"
+                    )
 
 
 def resolve_role(

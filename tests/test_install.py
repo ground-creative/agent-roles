@@ -54,6 +54,18 @@ def role_package(
     return root
 
 
+def reference_mcp(config: dict, server: str) -> None:
+    """Add the declared MCP server to the copilot tool lists a fixture grants."""
+    copilot = config["harnesses"]["copilot"]
+    if f"{server}/*" not in copilot["tools"]:
+        copilot["tools"].append(f"{server}/*")
+    plan_tools = copilot.get("plan_tools")
+    if isinstance(plan_tools, list) and not any(
+        tool.startswith(f"{server}/") for tool in plan_tools
+    ):
+        plan_tools.append(f"{server}/board_whoami")
+
+
 class InstallerTest(unittest.TestCase):
     def setUp(self) -> None:
         self.temporary = tempfile.TemporaryDirectory()
@@ -604,6 +616,7 @@ class InstallerTest(unittest.TestCase):
             "server": "agent-board-developer",
             "role": "developer",
         }
+        reference_mcp(config, "agent-board-developer")
         (package / "role.json").write_text(json.dumps(config))
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
@@ -662,6 +675,7 @@ class InstallerTest(unittest.TestCase):
                 "server": f"agent-board-{package.name}",
                 "role": config["id"],
             }
+            reference_mcp(config, f"agent-board-{package.name}")
             (package / "role.json").write_text(json.dumps(config))
         for role_id in ("cred-a", "cred-b"):
             paths = installer.role_paths(
@@ -708,6 +722,7 @@ class InstallerTest(unittest.TestCase):
             "server": "agent-board-legacy",
             "role": "legacy",
         }
+        reference_mcp(config, "agent-board-legacy")
         (current / "role.json").write_text(json.dumps(config))
         self.assertEqual(
             installer.main(
@@ -956,6 +971,7 @@ class InstallerTest(unittest.TestCase):
             "server": "agent-board-developer",
             "role": "developer",
         }
+        reference_mcp(config, "agent-board-developer")
         (package / "role.json").write_text(json.dumps(config))
         (self.source / "scripts").mkdir()
         (self.source / "package.json").write_text(
@@ -1020,6 +1036,55 @@ class InstallerTest(unittest.TestCase):
         with self.assertRaises(installer.InstallError):
             installer.load_role_package(str(package))
 
+    def test_mcp_role_must_reference_its_server_in_copilot_tool_lists(self) -> None:
+        package = role_package(
+            pathlib.Path(self.temporary.name) / "packages/unreferenced-mcp", "devops"
+        )
+        config = json.loads((package / "role.json").read_text())
+        config["mcp"] = {
+            "source": str(self.source),
+            "path": ".",
+            "ref": "main",
+            "server": "agent-board-devops",
+            "role": "devops",
+        }
+        (package / "role.json").write_text(json.dumps(config))
+        with self.assertRaisesRegex(installer.InstallError, "copilot tools"):
+            installer.load_role_package(str(package))
+
+        config["harnesses"]["copilot"]["tools"].append("agent-board-devops/*")
+        (package / "role.json").write_text(json.dumps(config))
+        with self.assertRaisesRegex(installer.InstallError, "copilot plan_tools"):
+            installer.load_role_package(str(package))
+
+        config["harnesses"]["copilot"]["plan_tools"].append(
+            "agent-board-devops/board_whoami"
+        )
+        (package / "role.json").write_text(json.dumps(config))
+        installer.load_role_package(str(package))
+
+    def test_actual_devops_role_gives_the_plan_view_read_only_board_tools(self) -> None:
+        role = installer.load_role_package(str(ROOT / "roles/devops"))
+        self.assertEqual(role["mcp"]["role"], "devops")
+        self.assertEqual(role["mcp"]["server"], "agent-board-devops")
+        tools = role["harnesses"]["copilot"]["tools"]
+        plan_tools = role["harnesses"]["copilot"]["plan_tools"]
+        self.assertIn("agent-board-devops/*", tools)
+        self.assertNotIn("agent-board-devops/*", plan_tools)
+        for tool in (
+            "agent-board-devops/board_whoami",
+            "agent-board-devops/board_projects",
+            "agent-board-devops/board_triage",
+            "agent-board-devops/board_list",
+            "agent-board-devops/board_get_card",
+            "agent-board-devops/board_draft_read",
+            "agent-board-devops/devops_read_scratchpad",
+            "agent-board-devops/devops_env_read",
+        ):
+            self.assertIn(tool, plan_tools)
+        planner = installer.render_copilot(role, True, self.home)
+        self.assertIn("agent-board-devops/board_whoami", planner)
+
     def test_mcp_update_check_reports_local_unknown_without_changing_files(
         self,
     ) -> None:
@@ -1034,6 +1099,7 @@ class InstallerTest(unittest.TestCase):
             "server": "agent-board-developer",
             "role": "developer",
         }
+        reference_mcp(config, "agent-board-developer")
         (package / "role.json").write_text(json.dumps(config))
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
@@ -1155,6 +1221,7 @@ class InstallerTest(unittest.TestCase):
             "server": "agent-board-developer",
             "role": "developer",
         }
+        reference_mcp(config, "agent-board-developer")
         (package / "role.json").write_text(json.dumps(config))
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
@@ -1209,6 +1276,7 @@ class InstallerTest(unittest.TestCase):
             "server": "agent-board-developer",
             "role": "developer",
         }
+        reference_mcp(config, "agent-board-developer")
         (package / "role.json").write_text(json.dumps(config))
         (self.source / "scripts").mkdir(exist_ok=True)
         (self.source / "package.json").write_text(
@@ -1263,6 +1331,7 @@ class InstallerTest(unittest.TestCase):
             "server": "agent-board-developer",
             "role": "developer",
         }
+        reference_mcp(config, "agent-board-developer")
         (package / "role.json").write_text(json.dumps(config))
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
@@ -1312,6 +1381,7 @@ class InstallerTest(unittest.TestCase):
             "server": f"agent-board-{name}",
             "role": name,
         }
+        reference_mcp(config, f"agent-board-{name}")
         (package / "role.json").write_text(json.dumps(config))
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
@@ -1696,6 +1766,7 @@ class InstallerTest(unittest.TestCase):
             "server": "agent-board-developer",
             "role": "developer",
         }
+        reference_mcp(config, "agent-board-developer")
         (package / "role.json").write_text(json.dumps(config))
         role = installer.load_role_package(str(package))
         paths = installer.role_paths(role, self.home)
